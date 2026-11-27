@@ -6,11 +6,16 @@ import path from 'node:path';
 import { loadEnv } from '../src/config/env.js';
 import { initDatabase, runInTransaction, backupDatabase, pruneOldBackups } from '../src/db/database.js';
 
-test('loadEnv throws friendly Vietnamese error when token missing', () => {
+test('loadEnv throws friendly Vietnamese error when token missing and allows omitting CLIENT_ID/GUILD_ID', () => {
   assert.throws(
     () => loadEnv({}),
     (err) => err.message.includes('DISCORD_TOKEN') && err.message.includes('.env')
   );
+  const cfg = loadEnv({ DISCORD_TOKEN: 'test_tok' });
+  assert.equal(cfg.discordToken, 'test_tok');
+  assert.equal(cfg.clientId, '');
+  assert.equal(cfg.guildId, '');
+  assert.equal(cfg.dbPath, 'data/cauca.db');
 });
 
 test('initDatabase creates all 9 tables with WAL and foreign keys enabled', () => {

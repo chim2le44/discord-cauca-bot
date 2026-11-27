@@ -28,16 +28,13 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 ---
 
-## Phần 2: Lấy ID Server & Điền File `.env`
+## Phần 2: Điền File `.env` (Chỉ cần đúng Token!)
 
-1. Mở ứng dụng Discord → vào **Cài đặt người dùng (biểu tượng bánh răng)** → **Nâng cao (Advanced)** → bật **Chế độ nhà phát triển (Developer Mode)**.
-2. Ra ngoài, chuột phải vào **biểu tượng Server của bạn** → chọn **Sao chép ID máy chủ (Copy Server ID)**. Đây là `GUILD_ID`.
-3. Mở thư mục `d:\cauca`, sao chép file `.env.example` thành `.env` (hoặc chạy thẳng `chay-bot.bat` ở Phần 3 để bot tự tạo giúp bạn).
-4. Mở file `.env` bằng Notepad và điền đủ 3 dòng:
+1. Mở thư mục `d:\cauca`, sao chép file `.env.example` thành `.env` (hoặc chạy thẳng `chay-bot.bat` ở Phần 3 để bot tự tạo giúp bạn).
+   - *Mẹo Windows:* File `.env` hiện biểu tượng Notepad/Sổ tay là **hoàn toàn bình thường**, máy vẫn đọc bình thường!
+2. Mở file `.env` bằng Notepad và dán `DISCORD_TOKEN` vào *(các dòng `CLIENT_ID`, `GUILD_ID` có thể bỏ qua hoặc để trống — bot sẽ tự đồng bộ lệnh `/` ngay khi bật)*:
    ```env
    DISCORD_TOKEN=dan_token_bot_vao_day
-   CLIENT_ID=dan_application_id_vao_day
-   GUILD_ID=dan_server_id_vao_day
    DB_PATH=data/cauca.db
    ```
 
@@ -46,8 +43,8 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 ## Phần 3: Chạy Thử Trên Máy Tính Windows (1 Click)
 
 1. Nháy đúp chuột vào file **`chay-bot.bat`** trong thư mục `d:\cauca`.
-2. Lần đầu chạy, script sẽ tự cài thư viện, đăng ký toàn bộ lệnh `/` lên server của bạn và bật bot.
-3. Khi màn hình hiện `🎣 Bot câu cá đã sẵn sàng...` là thành công!
+2. Lần đầu chạy, script sẽ tự cài thư viện, bật bot và **tự đồng bộ toàn bộ lệnh `/`** lên server của bạn.
+3. Khi màn hình hiện `🎣 Bot câu cá đã sẵn sàng...` và `✅ Đã tự động đồng bộ...` là thành công!
 
 ---
 

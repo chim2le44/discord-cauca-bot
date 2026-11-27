@@ -7,7 +7,7 @@ import { createMinigameManager } from './game/minigame.js';
 import { createBossManager } from './game/boss.js';
 import { rotateWeatherIfDue } from './game/weather.js';
 import { startSchedulers } from './schedulers/loops.js';
-import { handleSlashCommand } from './commands/slash/index.js';
+import { handleSlashCommand, SLASH_COMMANDS } from './commands/slash/index.js';
 import { handlePrefixMessage } from './commands/prefix/index.js';
 import { handleComponentInteraction } from './interactions/router.js';
 import { buildBossComponents } from './ui/components.js';
@@ -72,8 +72,40 @@ function main() {
     }
   });
 
-  client.once(Events.ClientReady, (readyClient) => {
+  async function syncSlashCommands(readyClient) {
+    if (env.guildId) {
+      const guild = await readyClient.guilds.fetch(env.guildId).catch(() => null);
+      if (guild) {
+        await guild.commands.set(SLASH_COMMANDS);
+        console.log(`✅ Đã đồng bộ ${SLASH_COMMANDS.length} lệnh "/" cho server ${guild.name}.`);
+      }
+      return;
+    }
+
+    const guilds = [...readyClient.guilds.cache.values()];
+    if (guilds.length === 0) {
+      console.log('ℹ️ Bot chưa nằm trong server nào — hãy dùng link OAuth2 để mời bot vào server nhé!');
+      return;
+    }
+    for (const guild of guilds) {
+      await guild.commands.set(SLASH_COMMANDS).catch((err) => {
+        console.error(`[Deploy Warning] Không thể đồng bộ lệnh cho server ${guild.name}:`, err.message);
+      });
+    }
+    console.log(`✅ Đã tự động đồng bộ ${SLASH_COMMANDS.length} lệnh "/" cho ${guilds.length} server.`);
+  }
+
+  client.once(Events.ClientReady, async (readyClient) => {
     console.log(`🎣 Bot câu cá đã sẵn sàng với tên: ${readyClient.user.tag}`);
+    await syncSlashCommands(readyClient).catch((err) => {
+      console.error('[Deploy Warning] Lỗi đồng bộ lệnh "/":', err.message);
+    });
+  });
+
+  client.on(Events.GuildCreate, async (guild) => {
+    if (!env.guildId) {
+      await guild.commands.set(SLASH_COMMANDS).catch(() => {});
+    }
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
