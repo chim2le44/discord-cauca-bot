@@ -65,6 +65,15 @@ export function createRepositories(db) {
     `).all(userId, inAquarium, limit, offset);
   }
 
+  function listAquariumCandidates(userId, limit = 25) {
+    return db.prepare(`
+      SELECT * FROM inventory_fish
+      WHERE user_id = ? AND in_aquarium = 0
+      ORDER BY price DESC, id DESC
+      LIMIT ?
+    `).all(userId, limit);
+  }
+
   function countBagFish(userId, inAquarium = 0) {
     return db.prepare('SELECT COUNT(*) AS cnt FROM inventory_fish WHERE user_id = ? AND in_aquarium = ?').get(userId, inAquarium).cnt;
   }
@@ -187,6 +196,7 @@ export function createRepositories(db) {
     updateUser,
     addFish,
     listBagFish,
+    listAquariumCandidates,
     countBagFish,
     getFishById,
     toggleFishLock,

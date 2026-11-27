@@ -173,16 +173,20 @@ function getVnDateStamp(now = new Date()) {
 }
 
 /**
- * Tạo bản sao lưu SQLite an toàn bằng node:sqlite backup().
+ * Tạo bản sao lưu SQLite an toàn bằng node:sqlite backup() (hoặc VACUUM INTO trên Node 22.13–22.15).
  */
-export async function backupDatabase(db, backupDir = 'data/backups', now = new Date()) {
+export async function backupDatabase(db, backupDir = 'data/backups', now = new Date(), backupFn = backup) {
   fs.mkdirSync(backupDir, { recursive: true });
   const fileName = `cauca-${getVnDateStamp(now)}.db`;
   const destPath = path.join(backupDir, fileName);
   if (fs.existsSync(destPath)) {
     fs.rmSync(destPath, { force: true });
   }
-  await backup(db, destPath);
+  if (typeof backupFn === 'function') {
+    await backupFn(db, destPath);
+  } else {
+    db.prepare('VACUUM INTO ?').run(destPath);
+  }
   return destPath;
 }
 

@@ -26,6 +26,24 @@ export function handleAdminReward({ db, repo, adminId, targetUserId, amount, rea
   });
 }
 
+export async function spawnBossAndSend({ bossManager, bossId, channel }) {
+  const spawn = bossManager.spawnBoss({ bossId, channelId: channel.id });
+  if (!spawn.ok) {
+    return { ok: false, reason: 'boss_active' };
+  }
+  try {
+    const msg = await channel.send({
+      embeds: [buildBossEmbed({ bossState: spawn.bossState })],
+      components: buildBossComponents(false)
+    });
+    spawn.bossState.messageId = msg?.id || null;
+    return { ok: true, bossState: spawn.bossState };
+  } catch (err) {
+    bossManager.clearBoss();
+    return { ok: false, reason: 'send_failed', error: err };
+  }
+}
+
 export const data = new SlashCommandBuilder()
   .setName('admin')
   .setDescription('Công cụ quản trị bot câu cá')
@@ -135,18 +153,16 @@ export async function execute(ctx, interaction) {
   if (sub === 'goi-boss') {
     const bossId = interaction.options.getString('loai');
     const eventChannelId = repo.getServerState('event_channel_id', '') || interaction.channelId;
-    const spawn = bossManager.spawnBoss({ bossId, channelId: eventChannelId });
-    if (!spawn.ok) {
-      return interaction.reply({ content: '⚠️ Hiện đã có một Boss khác đang chiến đấu rồi!', ephemeral: true });
-    }
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: spawn.bossState.boss.id });
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
-    const msg = await targetChannel.send({
-      embeds: [buildBossEmbed({ bossState: spawn.bossState })],
-      components: buildBossComponents(false)
-    });
-    spawn.bossState.messageId = msg.id;
-    return interaction.reply({ content: `✅ Đã triệu hồi **${spawn.bossState.boss.name}** tại <#${eventChannelId}>!`, ephemeral: true });
+    const res = await spawnBossAndSend({ bossManager, bossId, channel: targetChannel });
+    if (!res.ok) {
+      const errMsg = res.reason === 'boss_active'
+        ? '⚠️ Hiện đã có một Boss khác đang chiến đấu rồi!'
+        : `❌ Không thể gửi thông báo Boss vào <#${targetChannel.id}>. Hãy kiểm tra quyền gửi tin nhắn/nhúng Embed của bot!`;
+      return interaction.reply({ content: errMsg, ephemeral: true });
+    }
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: res.bossState.boss.id });
+    return interaction.reply({ content: `✅ Đã triệu hồi **${res.bossState.boss.name}** tại <#${targetChannel.id}>!`, ephemeral: true });
   }
 
   if (sub === 'gio-vang') {

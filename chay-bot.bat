@@ -9,7 +9,7 @@ echo ==================================================
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [LOI] May chua cai Node.js. Hay cai Node.js phien ban 22.13 tro len tai https://nodejs.org
+  echo [LOI] May chua cai Node.js. Hay cai Node.js phien ban 22.16 tro len tai https://nodejs.org
   pause
   exit /b 1
 )

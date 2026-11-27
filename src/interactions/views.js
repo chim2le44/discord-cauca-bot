@@ -90,7 +90,7 @@ export function buildShopView(ctx, userId, username, category = 'rod') {
 export function buildAquariumView(ctx, userId, username) {
   const user = ctx.repo.getOrCreateUser(userId);
   const summary = getAquariumSummary(ctx.repo, userId);
-  const bagFish = ctx.repo.listBagFish(userId, { limit: 25, offset: 0, inAquarium: 0 });
+  const bagFish = ctx.repo.listAquariumCandidates(userId, 25);
   return {
     embeds: [buildAquariumEmbed({ username, summary, user })],
     components: buildAquariumComponents(userId, summary.fishList, bagFish)

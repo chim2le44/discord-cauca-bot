@@ -5,6 +5,7 @@ import { initDatabase } from './db/database.js';
 import { createRepositories } from './db/repositories.js';
 import { createMinigameManager } from './game/minigame.js';
 import { createBossManager } from './game/boss.js';
+import { rotateWeatherIfDue } from './game/weather.js';
 import { startSchedulers } from './schedulers/loops.js';
 import { handleSlashCommand } from './commands/slash/index.js';
 import { handlePrefixMessage } from './commands/prefix/index.js';
@@ -16,6 +17,7 @@ function main() {
   const env = loadEnv();
   const db = initDatabase(env.dbPath);
   const repo = createRepositories(db);
+  rotateWeatherIfDue(repo);
   const minigameManager = createMinigameManager();
   const bossManager = createBossManager({ db, repo });
 
@@ -42,13 +44,19 @@ function main() {
     },
     onBossSpawn: async (bossState) => {
       const ch = await client.channels.fetch(bossState.channelId).catch(() => null);
-      if (ch?.send) {
-        const msg = await ch.send({
-          embeds: [buildBossEmbed({ bossState })],
-          components: buildBossComponents(false)
-        }).catch(() => null);
-        if (msg) bossState.messageId = msg.id;
+      if (!ch?.send) {
+        bossManager.clearBoss();
+        return;
       }
+      const msg = await ch.send({
+        embeds: [buildBossEmbed({ bossState })],
+        components: buildBossComponents(false)
+      }).catch(() => null);
+      if (!msg) {
+        bossManager.clearBoss();
+        return;
+      }
+      bossState.messageId = msg.id;
     },
     onBossTimeout: async ({ bossState, payouts }) => {
       const ch = await client.channels.fetch(bossState.channelId).catch(() => null);

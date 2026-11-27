@@ -63,7 +63,7 @@ Sau khi bot đã online trong server, Admin hãy gõ 2 lệnh sau:
 
 ## Phần 5: Đưa Lên VPS / Host Treo 24/7 (Không Mất Dữ Liệu)
 
-> **Lưu ý quan trọng:** Chọn VPS hoặc host Node.js **có ổ cứng lưu file** và hỗ trợ **Node.js 22.13 trở lên**. Toàn bộ cá, xu, bể cá của mọi người nằm trong file `data/cauca.db`.
+> **Lưu ý quan trọng:** Chọn VPS hoặc host Node.js **có ổ cứng lưu file** và hỗ trợ **Node.js 22.16 trở lên**. Toàn bộ cá, xu, bể cá của mọi người nằm trong file `data/cauca.db`.
 
 ### Cách A: Dùng PM2 trên VPS Linux/Windows
 1. Copy toàn bộ thư mục dự án (bao gồm cả thư mục `data/` nếu muốn giữ dữ liệu đã test) và file `.env` lên VPS.
