@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadEnv } from '../src/config/env.js';
+import { initDatabase, runInTransaction, backupDatabase, pruneOldBackups } from '../src/db/database.js';
+
+test('loadEnv throws friendly Vietnamese error when token missing', () => {
+  assert.throws(
+    () => loadEnv({}),
+    (err) => err.message.includes('DISCORD_TOKEN') && err.message.includes('.env')
+  );
+});
+
+test('initDatabase creates all 9 tables with WAL and foreign keys enabled', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cauca-db-'));
+  const dbPath = path.join(tmpDir, 'cauca.db');
+  const db = initDatabase(dbPath);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
+  for (const name of [
+    'users', 'inventory_fish', 'user_items', 'user_buffs',
+    'user_dex', 'user_titles', 'user_quests', 'server_state', 'admin_logs'
+  ]) {
+    assert.ok(tables.includes(name), `missing table ${name}`);
+  }
+  assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+  assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('runInTransaction rolls back on error and backupDatabase creates & prunes backups', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cauca-bk-'));
+  const db = initDatabase(path.join(tmpDir, 'cauca.db'));
+  assert.throws(() => {
+    runInTransaction(db, () => {
+      db.prepare("INSERT INTO server_state(key, value) VALUES ('k1', 'v1')").run();
+      throw new Error('boom');
+    });
+  });
+  assert.equal(db.prepare("SELECT value FROM server_state WHERE key='k1'").get(), undefined);
+
+  const backupDir = path.join(tmpDir, 'backups');
+  const oldFile = path.join(backupDir, 'cauca-2020-01-01.db');
+  fs.mkdirSync(backupDir, { recursive: true });
+  fs.writeFileSync(oldFile, 'old');
+  const created = await backupDatabase(db, backupDir, new Date('2026-11-27T04:00:00+07:00'));
+  assert.ok(fs.existsSync(created));
+  const deleted = pruneOldBackups(backupDir, 7, new Date('2026-11-27T04:00:00+07:00'));
+  assert.equal(deleted, 1);
+  assert.equal(fs.existsSync(oldFile), false);
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
