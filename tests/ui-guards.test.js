@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories } from '../src/db/repositories.js';
 import { isChannelAllowed, shouldSendChannelNotice, extractOwnerId, isAdminMember } from '../src/interactions/guards.js';
 import { formatCoins, renderProgressBar, buildFishDashboardEmbed } from '../src/ui/embeds.js';
-import { buildDashboardComponents } from '../src/ui/components.js';
+import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
+import { ASSET_NAMES, getAssetPath } from '../src/ui/assets.js';
+import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
+import { buildProfileHubView } from '../src/interactions/views.js';
 
 test('channel restriction opens when empty, restricts when configured, and throttles notices 10s', () => {
   const db = initDatabase(':memory:');
@@ -20,13 +24,24 @@ test('channel restriction opens when empty, restricts when configured, and throt
   db.close();
 });
 
-test('ownerId extraction, admin permission check, and UI builders produce valid Discord structures', () => {
+test('slash commands are reduced to 3 and all 5 Kafka assets exist locally', () => {
+  assert.deepEqual(
+    SLASH_COMMANDS.map((c) => c.name),
+    ['fish', 'hoso', 'admin']
+  );
+  for (const fileName of Object.values(ASSET_NAMES)) {
+    assert.ok(fs.existsSync(getAssetPath(fileName)), `missing asset ${fileName}`);
+  }
+});
+
+test('2-hub UI builders produce minimal 4-button fishing bar and spacious profile hub', () => {
   assert.equal(extractOwnerId('fish:cast:123456'), '123456');
   assert.equal(extractOwnerId('boss:attack:global'), null);
   assert.equal(isAdminMember({ permissions: { has: (p) => Boolean(p) } }), true);
 
   assert.equal(formatCoins(12500), '12,500');
   assert.equal(renderProgressBar(50, 100, 10).length, 10);
+
   const embed = buildFishDashboardEmbed({
     username: 'Minh',
     user: { coins: 4250, level: 7, xp: 340, bag_capacity: 150, current_zone: 'song_lon', equipped_rod: 'rod_carbon', equipped_line: 'line_braid', equipped_hook: 'hook_steel', equipped_bait: 'bait_shrimp' },
@@ -34,8 +49,25 @@ test('ownerId extraction, admin permission check, and UI builders produce valid 
     weatherState: { weather: { name: 'Mưa Rào', emoji: '🌧️', description: '+20 May Mắn' }, isGoldenHour: false },
     xpNeeded: 500
   });
-  assert.ok(embed.data.title.includes('Minh'));
-  const rows = buildDashboardComponents('u1', 2);
-  assert.equal(rows.length, 2);
-  assert.equal(extractOwnerId(rows[0].components[0].data.custom_id), 'u1');
+  assert.ok(embed.data.image.url.includes('kafka_idle.gif'));
+
+  const dashRows = buildDashboardComponents('u1');
+  assert.equal(dashRows.length, 1);
+  assert.equal(dashRows[0].components.length, 4);
+  assert.deepEqual(
+    dashRows[0].components.map((b) => b.data.custom_id),
+    ['fish:cast:u1', 'fish:bag:u1', 'fish:sellmenu:u1', 'hub:home:u1']
+  );
+
+  const hubRows = buildProfileHubComponents('u1');
+  assert.equal(hubRows.length, 2);
+
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const selfView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: true });
+  assert.equal(selfView.components.length, 2);
+  assert.equal(selfView.files.length, 1);
+  const otherView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: false });
+  assert.equal(otherView.components.length, 0);
+  db.close();
 });

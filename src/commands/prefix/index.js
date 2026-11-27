@@ -12,7 +12,7 @@ import {
   buildDexView,
   buildHelpView,
   buildLeaderboardView,
-  buildProfileView,
+  buildProfileHubView,
   buildQuestView,
   buildSellPromptView,
   buildShopView,
@@ -106,7 +106,7 @@ export async function handlePrefixMessage(ctx, message) {
 
   switch (parsed.cmd) {
     case 'f':
-      await executeCastFlow(ctx, { userId, username, sendFn });
+      await executeCastFlow(ctx, { userId, username, sendFn, channel: message.channel });
       return true;
     case 'ban': {
       const arg = (parsed.args[0] || '').toLowerCase();
@@ -172,7 +172,7 @@ export async function handlePrefixMessage(ctx, message) {
     case 'hoso': {
       const mention = message.mentions?.users?.first();
       const target = mention || message.author;
-      await sendFn(buildProfileView(ctx, target.id, target.globalName || target.username));
+      await sendFn(buildProfileHubView(ctx, target.id, target.globalName || target.username, { interactive: target.id === userId }));
       return true;
     }
     case 'top':

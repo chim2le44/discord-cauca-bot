@@ -60,3 +60,27 @@ test('handlePrefixMessage silently ignores unknown dot-messages without replying
   assert.equal(called, false);
   db.close();
 });
+
+test('hub:more select menu routes to zone, dex, and top in-place with attachment cleanup', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u1');
+
+  for (const choice of ['zone', 'dex', 'top']) {
+    let updated = null;
+    await handleComponentInteraction(
+      { db, repo },
+      {
+        customId: 'hub:more:u1',
+        user: { id: 'u1', username: 'Minh' },
+        channelId: 'ch1',
+        values: [choice],
+        update: async (payload) => { updated = payload; }
+      }
+    );
+    assert.ok(updated && updated.embeds.length === 1);
+    assert.deepEqual(updated.attachments, []);
+    assert.ok(updated.components.length >= 1);
+  }
+  db.close();
+});

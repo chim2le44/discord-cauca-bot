@@ -6,23 +6,28 @@ import { buyShopItem, equipItem, sellFish, switchOrUnlockZone, toggleLockFish, u
 import { finalizeCatch } from '../game/fishing.js';
 import { advanceQuests, claimCompletedQuests, claimDaily } from '../game/quests.js';
 import { equipTitle, evaluateAndUnlockTitles } from '../game/titles.js';
-import { buildBossComponents } from '../ui/components.js';
-import { buildBossEmbed, buildCatchResultEmbed, buildMinigameEmbed, formatCoins } from '../ui/embeds.js';
+import { ASSET_NAMES, createAssetAttachment } from '../ui/assets.js';
+import { buildBossComponents, buildDashboardComponents } from '../ui/components.js';
+import { buildBossEmbed, buildCatchResultEmbed, buildMinigameEmbed, formatCoins, getCatchGifName } from '../ui/embeds.js';
 import { extractOwnerId, isChannelAllowed } from './guards.js';
 import {
+  broadcastRareCatchIfNeeded,
   buildAquariumView,
   buildBagView,
   buildChestView,
   buildCraftView,
   buildDashboardView,
+  buildDexView,
   buildEquipView,
   buildLeaderboardView,
+  buildProfileHubView,
   buildQuestView,
   buildSellPromptView,
   buildShopView,
   buildTitleView,
   buildZoneView,
-  executeCastFlow
+  executeCastFlow,
+  toUpdatePayload
 } from './views.js';
 
 const bossEditTimestamps = new Map();
@@ -35,7 +40,7 @@ export async function handleComponentInteraction(ctx, interaction) {
 
   if (ownerId && ownerId !== userId) {
     return interaction.reply({
-      content: 'Đây là bảng của người khác — bạn hãy gõ `/fish` hoặc `.f` để chơi nhé!',
+      content: 'Đây là bảng của người khác — bạn hãy gõ `/hoso` hoặc `/fish` để dùng bảng của riêng mình nhé!',
       ephemeral: true
     });
   }
@@ -57,17 +62,32 @@ export async function handleComponentInteraction(ctx, interaction) {
         userId,
         username,
         sendFn: (payload) => interaction.reply(payload),
-        editMessageFn: (_msg, payload) => interaction.editReply(payload)
+        updateFn: (payload) => interaction.update(payload),
+        editMessageFn: (_msg, payload) => interaction.editReply(payload),
+        channel: interaction.channel
       });
     }
-    if (action === 'home') return interaction.update(buildDashboardView(ctx, userId, username));
-    if (action === 'sellmenu') return interaction.reply({ ...buildSellPromptView(ctx, userId), ephemeral: true });
-    if (action === 'bag') return interaction.reply({ ...buildBagView(ctx, userId, username, 1), ephemeral: true });
-    if (action === 'zone') return interaction.reply({ ...buildZoneView(ctx, userId), ephemeral: true });
-    if (action === 'aquarium') return interaction.reply({ ...buildAquariumView(ctx, userId, username), ephemeral: true });
-    if (action === 'chest') return interaction.reply({ ...buildChestView(ctx, userId, username), ephemeral: true });
-    if (action === 'quest') return interaction.reply({ ...buildQuestView(ctx, userId, username), ephemeral: true });
-    if (action === 'shop') return interaction.reply({ ...buildShopView(ctx, userId, username, 'rod'), ephemeral: true });
+    if (action === 'home') return interaction.update(toUpdatePayload(buildDashboardView(ctx, userId, username)));
+    if (action === 'bag') return interaction.update(toUpdatePayload(buildBagView(ctx, userId, username, 1)));
+    if (action === 'sellmenu') return interaction.update(toUpdatePayload(buildSellPromptView(ctx, userId)));
+  }
+
+  if (ns === 'hub') {
+    if (action === 'home') return interaction.update(toUpdatePayload(buildProfileHubView(ctx, userId, username, { interactive: true })));
+    if (action === 'equip') return interaction.update(toUpdatePayload(buildEquipView(ctx, userId)));
+    if (action === 'shop') return interaction.update(toUpdatePayload(buildShopView(ctx, userId, username, 'rod')));
+    if (action === 'aquarium') return interaction.update(toUpdatePayload(buildAquariumView(ctx, userId, username)));
+    if (action === 'chest') return interaction.update(toUpdatePayload(buildChestView(ctx, userId, username)));
+    if (action === 'craft') return interaction.update(toUpdatePayload(buildCraftView(ctx, userId, username)));
+    if (action === 'more') {
+      const choice = interaction.values[0];
+      if (choice === 'zone') return interaction.update(toUpdatePayload(buildZoneView(ctx, userId)));
+      if (choice === 'quest') return interaction.update(toUpdatePayload(buildQuestView(ctx, userId, username)));
+      if (choice === 'chest') return interaction.update(toUpdatePayload(buildChestView(ctx, userId, username)));
+      if (choice === 'dex') return interaction.update(toUpdatePayload(buildDexView(ctx, userId, username)));
+      if (choice === 'title') return interaction.update(toUpdatePayload(buildTitleView(ctx, userId)));
+      if (choice === 'top') return interaction.update(toUpdatePayload(buildLeaderboardView(ctx, userId, 'coins')));
+    }
   }
 
   if (ns === 'mg') {
@@ -93,20 +113,31 @@ export async function handleComponentInteraction(ctx, interaction) {
       advanceQuests(ctx.db, userId, { type: 'catch', rarity: outcome.fish.rarity, amount: 1 }, new Date(), ctx.repo);
       unlocked = evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     }
-    return interaction.update({
-      embeds: [buildCatchResultEmbed({ username, outcome, newlyUnlockedTitles: unlocked })],
-      components: []
-    });
+    const userAfter = ctx.repo.getUser(userId);
+    const bagCount = ctx.repo.countBagFish(userId, 0);
+    const gifName = won ? getCatchGifName(outcome) : ASSET_NAMES.IDLE_GIF;
+    const { attachment } = createAssetAttachment(gifName);
+    await interaction.update(
+      toUpdatePayload({
+        embeds: [buildCatchResultEmbed({ username, outcome, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })],
+        components: buildDashboardComponents(userId),
+        files: [attachment]
+      })
+    );
+    if (won) {
+      await broadcastRareCatchIfNeeded(interaction.channel, username, outcome);
+    }
+    return;
   }
 
   if (ns === 'bag') {
     const page = Number(parts[2]) || 1;
-    if (action === 'prev') return interaction.update(buildBagView(ctx, userId, username, page - 1));
-    if (action === 'next') return interaction.update(buildBagView(ctx, userId, username, page + 1));
+    if (action === 'prev') return interaction.update(toUpdatePayload(buildBagView(ctx, userId, username, page - 1)));
+    if (action === 'next') return interaction.update(toUpdatePayload(buildBagView(ctx, userId, username, page + 1)));
     if (action === 'lock') {
       const rowId = Number(interaction.values[0]);
       toggleLockFish({ db: ctx.db, repo: ctx.repo, userId, fishRowId: rowId });
-      return interaction.update(buildBagView(ctx, userId, username, page));
+      return interaction.update(toUpdatePayload(buildBagView(ctx, userId, username, page)));
     }
   }
 
@@ -117,16 +148,18 @@ export async function handleComponentInteraction(ctx, interaction) {
     }
     advanceQuests(ctx.db, userId, { type: 'sell', amount: res.totalCoins }, new Date(), ctx.repo);
     evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-    return interaction.update({
-      content: `💰 Đã bán **${res.soldCount}** con cá, thu về **${formatCoins(res.totalCoins)} xu** (hệ số x${res.multiplier}). Số dư: **${formatCoins(res.newBalance)} xu**.`,
-      embeds: [],
-      components: []
-    });
+    return interaction.update(
+      toUpdatePayload({
+        content: `💰 Đã bán **${res.soldCount}** con cá, thu về **${formatCoins(res.totalCoins)} xu** (hệ số x${res.multiplier}). Số dư: **${formatCoins(res.newBalance)} xu**.`,
+        embeds: [],
+        components: buildDashboardComponents(userId)
+      })
+    );
   }
 
   if (ns === 'shop') {
     if (action === 'cat') {
-      return interaction.update(buildShopView(ctx, userId, username, interaction.values[0]));
+      return interaction.update(toUpdatePayload(buildShopView(ctx, userId, username, interaction.values[0])));
     }
     if (action === 'buy') {
       const category = parts[2];
@@ -135,9 +168,9 @@ export async function handleComponentInteraction(ctx, interaction) {
       if (val === 'upgrade:bag') {
         const up = upgradeBag({ db: ctx.db, repo: ctx.repo, userId });
         msg = up.ok
-          ? `✅ Đã nâng cấp Túi đồ lên **${up.newCapacity} ô** (-${formatCoins(up.cost)} xu)!`
+          ? `✅ Đã nâng cấp Giỏ cá lên **${up.newCapacity} ô** (-${formatCoins(up.cost)} xu)!`
           : up.reason === 'max_reached'
-            ? '⚠️ Túi đồ đã đạt mức tối đa (500 ô)!'
+            ? '⚠️ Giỏ cá đã đạt mức tối đa (500 ô)!'
             : `💸 Bạn cần **${formatCoins(up.needed)} xu** (hiện có ${formatCoins(up.balance)} xu).`;
       } else if (val === 'upgrade:aquarium') {
         const up = upgradeAquarium({ db: ctx.db, repo: ctx.repo, userId });
@@ -152,10 +185,10 @@ export async function handleComponentInteraction(ctx, interaction) {
         msg = buy.ok
           ? `✅ Đã mua & trang bị **${buy.item.emoji} ${buy.item.name} x${buy.quantity}** (-${formatCoins(buy.totalCost)} xu)!`
           : buy.reason === 'already_owned'
-            ? `ℹ️ Bạn đã sở hữu **${buy.item.name}** rồi (dùng \`/trangbi\` để đổi).`
+            ? `ℹ️ Bạn đã sở hữu **${buy.item.name}** rồi (vào **Hồ sơ → Trang bị** để đổi).`
             : `💸 Cần **${formatCoins(buy.needed)} xu** (hiện có ${formatCoins(buy.balance)} xu).`;
       }
-      await interaction.update(buildShopView(ctx, userId, username, category));
+      await interaction.update(toUpdatePayload(buildShopView(ctx, userId, username, category)));
       return interaction.followUp({ content: msg, ephemeral: true });
     }
   }
@@ -167,7 +200,7 @@ export async function handleComponentInteraction(ctx, interaction) {
         advanceQuests(ctx.db, userId, { type: 'aquarium', amount: 1 }, new Date(), ctx.repo);
         evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
       }
-      await interaction.update(buildAquariumView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildAquariumView(ctx, userId, username)));
       return interaction.followUp({
         content: res.claimedCoins > 0 ? `💰 Đã thu hoạch **+${formatCoins(res.claimedCoins)} xu** từ Bể cá!` : '⏳ Bể cá chưa tích lũy đủ xu để thu hoạch.',
         ephemeral: true
@@ -175,7 +208,7 @@ export async function handleComponentInteraction(ctx, interaction) {
     }
     if (action === 'upgrade') {
       const up = upgradeAquarium({ db: ctx.db, repo: ctx.repo, userId });
-      await interaction.update(buildAquariumView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildAquariumView(ctx, userId, username)));
       return interaction.followUp({
         content: up.ok
           ? `✅ Đã mở rộng Bể cá lên **${up.newCapacity} ô** (-${formatCoins(up.cost)} xu)!`
@@ -187,7 +220,7 @@ export async function handleComponentInteraction(ctx, interaction) {
     }
     if (action === 'add') {
       const res = addFishToAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]) });
-      await interaction.update(buildAquariumView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildAquariumView(ctx, userId, username)));
       const f = res.fish ? FISH_MAP[res.fish.fish_id] : null;
       return interaction.followUp({
         content: res.ok ? `🐠 Đã thả **${f?.name || 'cá'}** vào Bể cá!` : '⚠️ Bể cá đã đầy hoặc cá không hợp lệ.',
@@ -196,12 +229,12 @@ export async function handleComponentInteraction(ctx, interaction) {
     }
     if (action === 'rm') {
       const res = removeFishFromAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]) });
-      await interaction.update(buildAquariumView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildAquariumView(ctx, userId, username)));
       return interaction.followUp({
         content: res.ok
-          ? '🎒 Đã rút cá về Túi đồ!'
+          ? '🎒 Đã rút cá về Giỏ cá!'
           : res.reason === 'bag_full'
-            ? '🎒 Túi đồ đang đầy, không thể rút cá ra!'
+            ? '🎒 Giỏ cá đang đầy, không thể rút cá ra!'
             : '⚠️ Không tìm thấy cá trong bể.',
         ephemeral: true
       });
@@ -217,7 +250,7 @@ export async function handleComponentInteraction(ctx, interaction) {
     advanceQuests(ctx.db, userId, { type: 'chest', amount: 1 }, new Date(), ctx.repo);
     evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     const loot = res.itemsAwarded.map((it) => `${it.item.emoji} ${it.item.name} x${it.quantity}`).join(', ');
-    await interaction.update(buildChestView(ctx, userId, username));
+    await interaction.update(toUpdatePayload(buildChestView(ctx, userId, username)));
     return interaction.followUp({
       content: `${res.chest.emoji} Mở **${res.chest.name}** nhận: **+${formatCoins(res.coins)} xu** và ${loot}!`,
       ephemeral: true
@@ -227,7 +260,7 @@ export async function handleComponentInteraction(ctx, interaction) {
   if (ns === 'craft' && action === 'make') {
     const recipeId = parts[2];
     const res = craftRecipe({ db: ctx.db, repo: ctx.repo, userId, recipeId });
-    await interaction.update(buildCraftView(ctx, userId, username));
+    await interaction.update(toUpdatePayload(buildCraftView(ctx, userId, username)));
     if (!res.ok) {
       const errMsg = res.reason === 'insufficient_coins'
         ? `💸 Không đủ xu (cần ${formatCoins(res.needed)} xu).`
@@ -240,7 +273,7 @@ export async function handleComponentInteraction(ctx, interaction) {
   if (ns === 'quest') {
     if (action === 'claim') {
       const res = claimCompletedQuests(ctx.db, userId);
-      await interaction.update(buildQuestView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildQuestView(ctx, userId, username)));
       return interaction.followUp({
         content: res.claimedCount > 0
           ? `🎁 Nhận thưởng **${res.claimedCount}** nhiệm vụ: **+${formatCoins(res.totalCoins)} xu** & **+${res.totalXp} XP**!`
@@ -250,7 +283,7 @@ export async function handleComponentInteraction(ctx, interaction) {
     }
     if (action === 'daily') {
       const res = claimDaily({ db: ctx.db, repo: ctx.repo, userId });
-      await interaction.update(buildQuestView(ctx, userId, username));
+      await interaction.update(toUpdatePayload(buildQuestView(ctx, userId, username)));
       if (!res.ok) {
         return interaction.followUp({ content: `📅 Bạn đã điểm danh hôm nay rồi (chuỗi **${res.streak} ngày**).`, ephemeral: true });
       }
@@ -267,7 +300,7 @@ export async function handleComponentInteraction(ctx, interaction) {
         : `💸 Cần **${formatCoins(res.needed)} xu** để mở ${res.zone.name}.`;
       return interaction.reply({ content: msg, ephemeral: true });
     }
-    await interaction.update(buildZoneView(ctx, userId));
+    await interaction.update(toUpdatePayload(buildZoneView(ctx, userId)));
     return interaction.followUp({
       content: res.unlockedNow
         ? `🎉 Đã mở khóa & chuyển tới ${res.zone.emoji} **${res.zone.name}**!`
@@ -276,19 +309,23 @@ export async function handleComponentInteraction(ctx, interaction) {
     });
   }
 
+  if (ns === 'dex' && action === 'zone') {
+    return interaction.update(toUpdatePayload(buildDexView(ctx, userId, username, interaction.values[0])));
+  }
+
   if (ns === 'top') {
-    return interaction.update(buildLeaderboardView(ctx, userId, action));
+    return interaction.update(toUpdatePayload(buildLeaderboardView(ctx, userId, action)));
   }
 
   if (ns === 'equip') {
     equipItem({ db: ctx.db, repo: ctx.repo, userId, itemId: interaction.values[0] });
-    return interaction.update(buildEquipView(ctx, userId));
+    return interaction.update(toUpdatePayload(buildEquipView(ctx, userId)));
   }
 
   if (ns === 'title' && action === 'pick') {
     const val = interaction.values[0];
     equipTitle(ctx.repo, userId, val === 'none' ? '' : val);
-    return interaction.update(buildTitleView(ctx, userId));
+    return interaction.update(toUpdatePayload(buildTitleView(ctx, userId)));
   }
 
   if (ns === 'boss' && action === 'attack') {
