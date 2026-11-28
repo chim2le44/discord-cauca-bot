@@ -44,7 +44,8 @@ export function buildProfileHubComponents(ownerId) {
         { label: 'Rương & Chế tạo', description: 'Mở rương kho báu & ghép nguyên liệu', value: 'chest', emoji: '📦' },
         { label: 'Bách khoa cá', description: 'Xem các loài đã sưu tầm & kỷ lục', value: 'dex', emoji: '📖' },
         { label: 'Danh hiệu', description: 'Chọn danh hiệu gắn lên Hồ sơ', value: 'title', emoji: '🏅' },
-        { label: 'Bảng xếp hạng', description: 'Top Phú Ông, Cấp độ, Tổng cá, Cá nặng', value: 'top', emoji: '🏆' }
+        { label: 'Bảng xếp hạng', description: 'Top Phú Ông, Cấp độ, Tổng cá, Cá nặng, Đấu Trường', value: 'top', emoji: '🏆' },
+        { label: 'Trung tâm Pet & Đấu Trường', description: 'Nuôi Thủy Thú, đi săn & thách đấu 1v1', value: 'pet', emoji: '🐾' }
       ])
   );
   return [row1, row2];
@@ -300,7 +301,8 @@ export function buildLeaderboardComponents(ownerId, currentMetric) {
     ['coins', 'Xu', '💰'],
     ['level', 'Cấp độ', '⭐'],
     ['total_caught', 'Tổng cá', '🐟'],
-    ['heaviest_catch', 'Cá nặng', '🏆']
+    ['heaviest_catch', 'Cá nặng', '🏆'],
+    ['arena_elo', 'Đấu Trường', '⚔️']
   ];
   return [
     new ActionRowBuilder().addComponents(

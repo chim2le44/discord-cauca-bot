@@ -448,7 +448,8 @@ export function buildLeaderboardEmbed({ metric, rows }) {
     coins: 'Phú Ông (Xu hiện có)',
     level: 'Cấp Độ Cần Thủ',
     total_caught: 'Sát Cá (Tổng số cá)',
-    heaviest_catch: 'Cá Khổng Lồ (Nặng nhất)'
+    heaviest_catch: 'Cá Khổng Lồ (Nặng nhất)',
+    arena_elo: 'Đấu Trường Pet (ELO)'
   };
   const body = rows.length === 0
     ? '*Chưa có cần thủ nào trên bảng xếp hạng.*'
@@ -460,7 +461,9 @@ export function buildLeaderboardEmbed({ metric, rows }) {
             ? `Cấp ${r.level} (${r.xp} XP)`
             : metric === 'total_caught'
               ? `${formatCoins(r.total_caught)} con`
-              : `${r.heaviest_catch_kg || 0} kg`;
+              : metric === 'arena_elo'
+                ? `${formatCoins(r.elo)} ELO (${r.pvp_wins || 0}W-${r.pvp_losses || 0}L)`
+                : `${r.heaviest_catch_kg || 0} kg`;
         return `${medal} <@${r.user_id}> — **${val}**`;
       }).join('\n');
 
@@ -468,7 +471,7 @@ export function buildLeaderboardEmbed({ metric, rows }) {
     .setColor(THEME.economy)
     .setTitle(`🏆 Bảng Xếp Hạng · ${titles[metric] || titles.coins}`)
     .setDescription(body)
-    .setFooter({ text: 'Top 10 cần thủ dẫn đầu  •  Bấm các nút bên dưới để đổi hạng mục' });
+    .setFooter({ text: 'Top 10 dẫn đầu  •  Bấm các nút bên dưới để đổi hạng mục' });
 }
 
 export function buildDexEmbed({ username, zone, zoneFish, dexMap, serverRecords }) {
@@ -598,7 +601,9 @@ export function buildHelpEmbed() {
         value: [
           '`/fish` — Mở bến câu tối giản (Quăng cần, Giỏ cá, Bán cá, Hồ sơ)',
           '`/hoso [nguoi_choi]` — Trung tâm hồ sơ của bạn (hoặc xem người khác)',
-          '`/afk` — Mở bảng treo câu tự động (tối đa 8 giờ/phiên)'
+          '`/afk` — Mở bảng treo câu tự động (tối đa 8 giờ/phiên)',
+          '`/pet` — Trung tâm Pet & Đấu Trường (Đội Pet, Đi Săn, Đấu PvE, Chế đồ)',
+          '`/dau <nguoi_choi> [cuoc]` — Thách đấu Pet 1v1 PvP (cược tối đa 50,000 xu)'
         ].join('\n')
       },
       {
@@ -608,6 +613,9 @@ export function buildHelpEmbed() {
           '`.afk` — Mở bảng treo câu AFK (tối đa 8 giờ)',
           '`.ban` / `.sell` `[all | thuong | kha | hiem | suthi | huyenthoai | thanthoai]` — Mở bảng bán hoặc bán nhanh theo bậc',
           '`.hoso` / `.profile` `[@người_chơi]` — Mở trung tâm Hồ sơ (Cửa hàng, Giỏ cá, Bể cá, Điểm danh, Nhiệm vụ, Rương, Chế tạo, Khu vực, Bách khoa, BXH...)',
+          '`.pet` — Mở Trung tâm Pet & Đấu Trường',
+          '`.san` — Chuẩn bị đi săn Thủy Thú tại khu vực hiện tại',
+          '`.dau @người_chơi [xu]` — Thách đấu PvP 1v1 nhanh',
           '`.hd` / `.help` — Hiện danh sách lệnh này'
         ].join('\n')
       },
