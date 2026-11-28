@@ -32,7 +32,9 @@ test('initDatabase creates all 10 tables with WAL and foreign keys enabled', () 
     assert.ok(tables.includes(name), `missing table ${name}`);
   }
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+  assert.equal(db.prepare('PRAGMA synchronous').get().synchronous, 1);
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+  assert.equal(fs.existsSync(path.resolve('index.js')), true);
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

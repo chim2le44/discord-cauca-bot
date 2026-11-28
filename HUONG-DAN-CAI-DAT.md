@@ -64,11 +64,17 @@ Sau khi bot đã online trong server, Admin hãy gõ các lệnh sau (mỗi serv
 
 ---
 
-## Phần 5: Đưa Lên VPS / Host Treo 24/7 (Không Mất Dữ Liệu)
+## Phần 5: Đưa Lên Wispbyte / VPS / Host Treo 24/7 (Không Mất Dữ Liệu)
 
-> **Lưu ý quan trọng:** Chọn VPS hoặc host Node.js **có ổ cứng lưu file** và hỗ trợ **Node.js 22.16 trở lên**. Toàn bộ cá, xu, bể cá của mọi người nằm trong file `data/cauca.db`.
+> **Lưu ý quan trọng:** Chọn Wispbyte, VPS hoặc host Node.js **có ổ cứng lưu file** và hỗ trợ **Node.js 22.13 trở lên** *(khuyến nghị Node.js 22.16+ hoặc 24)*. Toàn bộ cá, xu, bể cá của mọi người nằm trong file `data/cauca.db`.
 
-### Cách A: Dùng PM2 trên VPS Linux/Windows
+### Cách A: Treo trên Wispbyte (qua GitHub)
+1. Tạo máy chủ **Node.js**, vào tab **Startup** chọn Docker Image **Node.js 22** hoặc **Node.js 24** (giữ file chạy mặc định `index.js` hoặc `src/index.js`).
+2. Vào tab **GitHub** kết nối repo nhánh `main` và bấm triển khai.
+3. Tạo file `.env` trong tab **Files** chỉ cần 1 dòng `DISCORD_TOKEN=token_cua_ban`, tắt bot ở máy Windows rồi bấm **Start**.
+   - *Lưu ý:* Nếu gặp lỗi `EACCES: permission denied` tại `/home/container`, hãy thử **Reinstall Server** trong Settings (nhớ giữ lại token `.env`) hoặc nhờ hỗ trợ Wispbyte chạy `chown` cấp lại quyền ghi.
+
+### Cách B: Dùng PM2 trên VPS Linux/Windows
 1. Copy toàn bộ thư mục dự án (bao gồm cả thư mục `data/` nếu muốn giữ dữ liệu đã test) và file `.env` lên VPS.
 2. Chạy lần lượt:
    ```bash
@@ -78,7 +84,7 @@ Sau khi bot đã online trong server, Admin hãy gõ các lệnh sau (mỗi serv
    pm2 save
    ```
 
-### Cách B: Dùng Docker
+### Cách C: Dùng Docker
 ```bash
 docker build -t cauca-bot .
 docker run -d --name cauca-bot --restart unless-stopped --env-file .env -v $(pwd)/data:/app/data cauca-bot

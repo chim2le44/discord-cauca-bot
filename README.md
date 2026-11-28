@@ -15,7 +15,7 @@ Bot câu cá Discord viết bằng **Node.js (ESM)**, sử dụng **`discord.js`
 
 ## Yêu cầu hệ thống
 
-- **Node.js `>= 22.16.0`** (dùng sẵn `node:sqlite` và `backup()` tích hợp).
+- **Node.js `>= 22.13.0`** (khuyến nghị `22.16+` hoặc `24`; dùng sẵn `node:sqlite` tích hợp, tự động fallback `VACUUM INTO` nếu thiếu `backup()`).
 - Tài khoản Bot Discord đã bật **Message Content Intent** trong Discord Developer Portal (để dùng lệnh dấu chấm `.f`, `.afk`...).
 
 ## Cài đặt nhanh
@@ -35,8 +35,13 @@ npm start
 
 > Trên Windows, bạn có thể nháy đúp chuột vào `chay-bot.bat` để tự động tạo `.env`, cài thư viện và khởi động bot.
 
-## Treo bot 24/7 (VPS / Docker)
+## Treo bot 24/7 (Wispbyte / VPS / Docker)
 
+- **Wispbyte (GitHub Deploy):**
+  1. Tạo server **Node.js**, ở mục **Startup → Docker Image** chọn **Node.js 22** hoặc **Node.js 24**.
+  2. Kết nối repo GitHub này nhánh `main` (file khởi động mặc định `index.js` hoặc `src/index.js` đều chạy được).
+  3. Tạo file `.env` ở thư mục gốc với `DISCORD_TOKEN=token_cua_ban` rồi bấm **Start**.
+  - *(Lưu ý: Nếu log Wispbyte báo `EACCES: permission denied` ở `/home/container`, hãy thử **Reinstall Server** trong Settings hoặc nhắn hỗ trợ Wispbyte chạy `chown` cho container.)*
 - **PM2:**
   ```bash
   npm ci --omit=dev

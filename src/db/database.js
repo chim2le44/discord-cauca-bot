@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync, backup } from 'node:sqlite';
+import * as sqlite from 'node:sqlite';
+
+const { DatabaseSync } = sqlite;
+const sqliteBackup = typeof sqlite.backup === 'function' ? sqlite.backup : null;
 
 const activeTxDbs = new WeakSet();
 let savepointSeq = 0;
@@ -130,6 +133,7 @@ export function initDatabase(dbPath = 'data/cauca.db') {
   const db = new DatabaseSync(dbPath);
   if (dbPath !== ':memory:') {
     db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA synchronous = NORMAL;');
   }
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
@@ -185,7 +189,7 @@ export function getVnDateString(now = new Date()) {
 /**
  * Tạo bản sao lưu SQLite an toàn bằng node:sqlite backup() (hoặc VACUUM INTO trên Node 22.13–22.15).
  */
-export async function backupDatabase(db, backupDir = 'data/backups', now = new Date(), backupFn = backup) {
+export async function backupDatabase(db, backupDir = 'data/backups', now = new Date(), backupFn = sqliteBackup) {
   fs.mkdirSync(backupDir, { recursive: true });
   const fileName = `cauca-${getVnDateString(now)}.db`;
   const destPath = path.join(backupDir, fileName);
@@ -227,6 +231,14 @@ export function acquireProcessLock(dbPath = 'data/cauca.db') {
         alive = true;
       } catch (err) {
         if (err?.code === 'EPERM') alive = true;
+      }
+      if (alive && process.platform === 'linux') {
+        try {
+          const cmdline = fs.readFileSync(`/proc/${existingPid}/cmdline`, 'utf8').replace(/\0/g, ' ').toLowerCase();
+          if (!cmdline.includes('node')) alive = false;
+        } catch {
+          // keep alive=true if /proc cmdline cannot be read
+        }
       }
       if (alive) {
         throw new Error(

@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import path from 'node:path';
-import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
+import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags, Options } from 'discord.js';
 import { loadEnv } from './config/env.js';
 import { acquireProcessLock, initDatabase } from './db/database.js';
 import { createRepositories } from './db/repositories.js';
@@ -29,7 +29,17 @@ function main() {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent
-    ]
+    ],
+    makeCache: Options.cacheWithLimits({
+      MessageManager: 0,
+      ReactionManager: 0,
+      ReactionUserManager: 0,
+      GuildStickerManager: 0,
+      GuildScheduledEventManager: 0,
+      StageInstanceManager: 0,
+      PresenceManager: 0,
+      VoiceStateManager: 0
+    })
   });
 
   const backupDir = env.dbPath === ':memory:' ? 'data/backups' : path.join(path.dirname(env.dbPath), 'backups');
