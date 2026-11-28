@@ -25,6 +25,12 @@ export async function execute(ctx, interaction) {
     bet,
     channelId: interaction.channelId || '',
     guildId: interaction.guildId || '',
-    sendFn: (payload) => interaction.reply(payload)
+    sendFn: async (payload) => {
+      if (payload.files?.length > 0 && typeof interaction.deferReply === 'function') {
+        await interaction.deferReply();
+        return interaction.editReply(payload);
+      }
+      return interaction.reply(payload);
+    }
   });
 }

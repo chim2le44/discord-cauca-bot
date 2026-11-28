@@ -120,15 +120,21 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
   assert.ok(huntEscapeEmbed.data.image.url.includes('kafka_hunt_escape.gif'));
   const huntMythicEmbed = buildHuntResultEmbed({ username: 'Minh', result: { caught: true, convertedToShards: false, species: PET_MAP.pet_dragon_tide, pet: samplePet, fangCount: 2, shardCount: 3, bonusDrops: [] } });
   assert.ok(huntMythicEmbed.data.image.url.includes('kafka_hunt_rare.gif'));
-  assertValidDiscordMessage(buildArenaPveSelectEmbed({ username: 'Minh', activePet: samplePet, stats }), buildArenaPveSelectComponents('u1'));
+  const pveEmbed = buildArenaPveSelectEmbed({ username: 'Minh', activePet: samplePet, stats });
+  assert.ok(pveEmbed.data.thumbnail.url.includes('pet_dragon_tide.png'));
+  assertValidDiscordMessage(pveEmbed, buildArenaPveSelectComponents('u1'));
 
   const invite = { id: 'inv_1', challengerId: 'u1', challengerName: 'Minh', opponentId: 'u2', opponentName: 'Lan', bet: 1000, challengerStats: { species: PET_MAP.pet_turtle_moss, power: 500 }, opponentStats: { species: PET_MAP.pet_crab_ember, power: 480 } };
-  assertValidDiscordMessage(buildArenaInviteEmbed(invite), buildArenaInviteComponents('inv_1'));
+  const inviteEmbed = buildArenaInviteEmbed(invite);
+  assert.ok(inviteEmbed.data.thumbnail.url.includes('pet_turtle_moss.png'));
+  assertValidDiscordMessage(inviteEmbed, buildArenaInviteComponents('inv_1'));
 
   const fighter = { userId: 'u1', displayName: 'Minh', species: PET_MAP.pet_turtle_moss, nickname: 'Rùa', level: 5, stars: 1, element: 'water', maxHp: 200, hp: 150, rage: 60 };
-  const match = { id: 'm_1', isPve: false, bet: 1000, round: 2, turnExpiresAt: Date.now() + 20_000, p1: fighter, p2: { ...fighter, userId: 'u2', displayName: 'Lan' }, pendingActions: new Map([['u1', 'basic']]), lastLog: ['Hiệp 1'], finished: false };
+  const match = { id: 'm_1', isPve: false, bet: 1000, round: 2, turnExpiresAt: Date.now() + 20_000, p1: fighter, p2: { ...fighter, species: PET_MAP.pet_crab_ember, userId: 'u2', displayName: 'Lan' }, pendingActions: new Map([['u1', 'basic']]), lastLog: ['Hiệp 1'], finished: false };
   const battleRows = buildArenaBattleComponents(match);
-  assertValidDiscordMessage(buildArenaBattleEmbed({ match }), battleRows);
+  const battleEmbed = buildArenaBattleEmbed({ match });
+  assert.ok(battleEmbed.data.thumbnail.url.includes('pet_crab_ember.png'));
+  assertValidDiscordMessage(battleEmbed, battleRows);
   assert.ok(battleRows[0].components[0].data.custom_id.endsWith(':global'));
 
   // Leaderboard & Profile Hub & Help integration

@@ -18,7 +18,7 @@ import {
   usePetFoodItem
 } from '../game/pet.js';
 import { formatCoins } from '../ui/embeds.js';
-import { ASSET_NAMES, getAssetFiles, getHuntResultGifName } from '../ui/assets.js';
+import { ASSET_NAMES, getAssetFiles, getHuntResultGifName, getPetAssetName } from '../ui/assets.js';
 import { buildArenaBattleEmbed, buildArenaInviteEmbed, buildHuntResultEmbed, buildHuntSessionEmbed } from '../ui/petEmbeds.js';
 import { buildArenaBattleComponents, buildArenaInviteComponents, buildHuntResultComponents, buildHuntSessionComponents } from '../ui/petComponents.js';
 import { toUpdatePayload } from './views.js';
@@ -269,7 +269,7 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
       return updatePetInPlace(interaction, {
         embeds: [buildHuntSessionEmbed({ username, session: res.session })],
         components: buildHuntSessionComponents(userId),
-        files: getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)
+        files: [...getAssetFiles(getPetAssetName(res.session.species.id)), ...getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)]
       });
     }
     advanceQuests(ctx.db, userId, { type: 'hunt', amount: 1 }, new Date(), ctx.repo);
@@ -277,14 +277,14 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
     return updatePetInPlace(interaction, {
       embeds: [buildHuntResultEmbed({ username, result: res.result })],
       components: buildHuntResultComponents(userId),
-      files: getAssetFiles(getHuntResultGifName(res.result))
+      files: [...getAssetFiles(getPetAssetName(res.result.species.id)), ...getAssetFiles(getHuntResultGifName(res.result))]
     });
   }
 }
 
 async function handleArena({ ctx, interaction, action, parts, userId, username, guildId }) {
   if (action === 'pveview') {
-    return interaction.update(toUpdatePayload(buildArenaPveView(ctx, userId, username)));
+    return updatePetInPlace(interaction, buildArenaPveView(ctx, userId, username));
   }
   if (action === 'pvestart') {
     const tier = parts[2] || 'novice';
@@ -298,7 +298,7 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
         if (payload.flags === MessageFlags.Ephemeral) {
           return interaction.reply(payload);
         }
-        const msg = await interaction.update(payload);
+        const msg = await updatePetInPlace(interaction, payload);
         return msg || interaction.message;
       }
     });
@@ -330,10 +330,11 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
     }
     let updated;
     try {
-      updated = await interaction.update(toUpdatePayload({
+      updated = await updatePetInPlace(interaction, {
         embeds: [buildArenaBattleEmbed({ match: res.match })],
-        components: buildArenaBattleComponents(res.match)
-      }));
+        components: buildArenaBattleComponents(res.match),
+        files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
+      });
     } catch (err) {
       ctx.arenaManager.cancelMatch(res.match.id);
       throw err;
@@ -374,16 +375,19 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
       if (res.settlement.loserId && !res.settlement.isPve) {
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
-      return interaction.update(toUpdatePayload({
+      const winSpecies = (res.settlement.winnerId === res.match.p1.userId ? res.match.p1 : res.match.p2).species;
+      return updatePetInPlace(interaction, {
         embeds: [buildArenaBattleEmbed({ match: res.match, settlement: res.settlement })],
-        components: buildArenaBattleComponents(res.match)
-      }));
+        components: buildArenaBattleComponents(res.match),
+        files: getAssetFiles(getPetAssetName(winSpecies.id))
+      });
     }
 
-    return interaction.update(toUpdatePayload({
+    return updatePetInPlace(interaction, {
       embeds: [buildArenaBattleEmbed({ match: res.match })],
-      components: buildArenaBattleComponents(res.match)
-    }));
+      components: buildArenaBattleComponents(res.match),
+      files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
+    });
   }
 }
 

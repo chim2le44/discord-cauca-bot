@@ -279,6 +279,7 @@ export function buildArenaPveSelectEmbed({ username, activePet, stats }) {
       '',
       Object.values(PVE_TIERS).map((t) => `${t.emoji} **${t.name}** (Sức mạnh ×${t.scale}) — Thưởng **${formatCoins(t.coins)} xu** + nguyên liệu`).join('\n')
     ].join('\n'))
+    .setThumbnail(getAssetUrl(activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG))
     .setFooter({ text: 'Chọn độ khó bên dưới để bắt đầu ngay!' });
 }
 
@@ -295,6 +296,7 @@ export function buildArenaInviteEmbed(invite) {
       `🔵 **${invite.challengerName}:** ${invite.challengerStats.species.emoji} ${invite.challengerStats.species.name} (${cEl.emoji} ${cEl.name} · LC ${formatCoins(invite.challengerStats.power)})`,
       `🔴 **${invite.opponentName}:** ${invite.opponentStats.species.emoji} ${invite.opponentStats.species.name} (${oEl.emoji} ${oEl.name} · LC ${formatCoins(invite.opponentStats.power)})`
     ].join('\n'))
+    .setThumbnail(getAssetUrl(getPetAssetName(invite.challengerStats.species.id)))
     .setFooter({ text: 'Lời mời có hiệu lực trong 60 giây' });
 }
 
@@ -333,6 +335,7 @@ export function buildArenaBattleEmbed({ match, settlement = null }) {
       }
     }
 
+    const winnerSpecies = (settlement.winnerId === f1.userId ? f1 : f2).species;
     return new EmbedBuilder()
       .setColor(settlement.isDraw ? 0x64748b : 0x10b981)
       .setTitle(title)
@@ -343,6 +346,7 @@ export function buildArenaBattleEmbed({ match, settlement = null }) {
         '',
         ...rewardLines
       ].join('\n'))
+      .setThumbnail(getAssetUrl(getPetAssetName(winnerSpecies.id)))
       .setFooter({ text: 'Đấu Trường 1v1 · cauca-bot' });
   }
 
@@ -361,5 +365,6 @@ export function buildArenaBattleEmbed({ match, settlement = null }) {
       '',
       `⏳ Hết giờ chọn chiêu <t:${turnUnix}:R> *(Nộ ≥ 60 mới dùng được Kỹ Năng)*`
     ].join('\n'))
+    .setThumbnail(getAssetUrl(getPetAssetName(f2.species.id)))
     .setFooter({ text: 'Lượt đồng thời: Thủ giảm 55% & phản 35% • Tụ Lực phá Thủ 1.35×' });
 }

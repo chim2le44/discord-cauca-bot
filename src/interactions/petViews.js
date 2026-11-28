@@ -117,7 +117,8 @@ export function buildArenaPveView(ctx, userId, username) {
   const stats = ctx.repo.getOrCreateArenaStats(userId, new Date(nowMs));
   return {
     embeds: [buildArenaPveSelectEmbed({ username, activePet, stats })],
-    components: buildArenaPveSelectComponents(userId)
+    components: buildArenaPveSelectComponents(userId),
+    files: getAssetFiles(activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG)
   };
 }
 
@@ -165,7 +166,7 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
           toUpdatePayload({
             embeds: [buildHuntResultEmbed({ username, result })],
             components: buildHuntResultComponents(userId),
-            files: getAssetFiles(getHuntResultGifName(result))
+            files: [...getAssetFiles(getPetAssetName(result.species.id)), ...getAssetFiles(getHuntResultGifName(result))]
           })
         ).catch(() => {});
       }
@@ -182,7 +183,7 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
       toUpdatePayload({
         embeds: [buildHuntSessionEmbed({ username, session: res.session })],
         components: buildHuntSessionComponents(userId),
-        files: getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)
+        files: [...getAssetFiles(getPetAssetName(res.session.species.id)), ...getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)]
       })
     );
   } catch (err) {
@@ -215,7 +216,8 @@ export async function executePvpChallengeFlow(ctx, { challengerId, challengerNam
         await invite.messageRef.edit({
           content: '⏱️ Lời mời thách đấu đã hết hạn.',
           embeds: [buildArenaInviteEmbed(invite)],
-          components: buildArenaInviteComponents(invite.id, true)
+          components: buildArenaInviteComponents(invite.id, true),
+          files: getAssetFiles(getPetAssetName(invite.challengerStats.species.id))
         }).catch(() => {});
       }
     }
@@ -230,7 +232,8 @@ export async function executePvpChallengeFlow(ctx, { challengerId, challengerNam
     sentMsg = await sendFn({
       content: `<@${opponentUser.id}>`,
       embeds: [buildArenaInviteEmbed(res.invite)],
-      components: buildArenaInviteComponents(res.invite.id, false)
+      components: buildArenaInviteComponents(res.invite.id, false),
+      files: getAssetFiles(getPetAssetName(res.invite.challengerStats.species.id))
     });
   } catch (err) {
     ctx.arenaManager.cancelInvite(res.invite.id);
@@ -256,10 +259,12 @@ export function createArenaTimeoutHandler(ctx) {
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
       if (typeof m.messageRef?.edit === 'function') {
+        const winSpecies = (res.settlement.winnerId === m.p1.userId ? m.p1 : m.p2).species;
         await m.messageRef.edit(
           toUpdatePayload({
             embeds: [buildArenaBattleEmbed({ match: m, settlement: res.settlement })],
-            components: buildArenaBattleComponents(m)
+            components: buildArenaBattleComponents(m),
+            files: getAssetFiles(getPetAssetName(winSpecies.id))
           })
         ).catch(() => {});
       }
@@ -269,7 +274,8 @@ export function createArenaTimeoutHandler(ctx) {
       await m.messageRef.edit(
         toUpdatePayload({
           embeds: [buildArenaBattleEmbed({ match: m })],
-          components: buildArenaBattleComponents(m)
+          components: buildArenaBattleComponents(m),
+          files: getAssetFiles(getPetAssetName(m.p2.species.id))
         })
       ).catch(() => {});
     }
@@ -296,7 +302,8 @@ export async function executePveStartFlow(ctx, { userId, username, tier, channel
     sentMsg = await sendFn(
       toUpdatePayload({
         embeds: [buildArenaBattleEmbed({ match: res.match })],
-        components: buildArenaBattleComponents(res.match)
+        components: buildArenaBattleComponents(res.match),
+        files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
       })
     );
   } catch (err) {
