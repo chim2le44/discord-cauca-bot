@@ -1,23 +1,13 @@
 import { RARITIES } from '../../data/fish.js';
-import { ITEM_MAP } from '../../data/items.js';
 import { sellFish } from '../../game/economy.js';
-import { advanceQuests, claimDaily } from '../../game/quests.js';
+import { advanceQuests } from '../../game/quests.js';
 import { evaluateAndUnlockTitles } from '../../game/titles.js';
 import { canUsePrefixInChannel, isChannelAllowed } from '../../interactions/guards.js';
 import {
   buildAfkView,
-  buildAquariumView,
-  buildBagView,
-  buildChestView,
-  buildCraftView,
-  buildDexView,
   buildHelpView,
-  buildLeaderboardView,
   buildProfileHubView,
-  buildQuestView,
   buildSellPromptView,
-  buildShopView,
-  buildZoneView,
   executeCastFlow
 } from '../../interactions/views.js';
 import { formatCoins } from '../../ui/embeds.js';
@@ -28,29 +18,8 @@ const ALIAS_MAP = {
   afk: 'afk',
   ban: 'ban',
   sell: 'ban',
-  tui: 'tui',
-  inv: 'tui',
-  shop: 'shop',
-  cuahang: 'shop',
-  daily: 'daily',
-  diemdanh: 'daily',
-  nv: 'nv',
-  nhiemvu: 'nv',
-  beca: 'beca',
-  aq: 'beca',
-  ruong: 'ruong',
-  chest: 'ruong',
-  chetao: 'chetao',
-  craft: 'chetao',
-  khu: 'khu',
-  zone: 'khu',
   hoso: 'hoso',
   profile: 'hoso',
-  top: 'top',
-  bxh: 'top',
-  tu: 'tu',
-  dex: 'tu',
-  bachkhoa: 'tu',
   help: 'help',
   hd: 'help'
 };
@@ -139,43 +108,6 @@ export async function handlePrefixMessage(ctx, message) {
       });
       return true;
     }
-    case 'tui':
-      await sendFn(buildBagView(ctx, userId, username, Number(parsed.args[0]) || 1));
-      return true;
-    case 'shop':
-      await sendFn(buildShopView(ctx, userId, username, 'rod'));
-      return true;
-    case 'daily': {
-      const res = claimDaily({ db: ctx.db, repo: ctx.repo, userId });
-      if (!res.ok) {
-        const leftMin = Math.max(1, Math.ceil((res.nextResetAt - Date.now()) / 60_000));
-        const h = Math.floor(leftMin / 60);
-        const m = leftMin % 60;
-        await sendFn({ content: `📅 Bạn đã điểm danh hôm nay rồi (chuỗi **${res.streak} ngày**). Quay lại sau **${h} giờ ${m} phút** nữa!` });
-        return true;
-      }
-      evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-      const itemsText = res.reward.items.map((it) => `${ITEM_MAP[it.itemId].emoji} ${ITEM_MAP[it.itemId].name} x${it.quantity}`).join(', ');
-      await sendFn({
-        content: `📅 **Điểm danh Ngày ${res.dayIndex} thành công!** (Chuỗi **${res.streak} ngày**)\n🎁 Nhận: **+${formatCoins(res.reward.coins)} xu** và ${itemsText}!`
-      });
-      return true;
-    }
-    case 'nv':
-      await sendFn(buildQuestView(ctx, userId, username));
-      return true;
-    case 'beca':
-      await sendFn(buildAquariumView(ctx, userId, username));
-      return true;
-    case 'ruong':
-      await sendFn(buildChestView(ctx, userId, username));
-      return true;
-    case 'chetao':
-      await sendFn(buildCraftView(ctx, userId, username));
-      return true;
-    case 'khu':
-      await sendFn(buildZoneView(ctx, userId, guildId));
-      return true;
     case 'hoso': {
       const mention = message.mentions?.users?.first();
       if (mention && mention.bot) {
@@ -186,12 +118,6 @@ export async function handlePrefixMessage(ctx, message) {
       await sendFn(buildProfileHubView(ctx, target.id, target.globalName || target.username, { interactive: target.id === userId, guildId }));
       return true;
     }
-    case 'top':
-      await sendFn(buildLeaderboardView(ctx, userId, 'coins'));
-      return true;
-    case 'tu':
-      await sendFn(buildDexView(ctx, userId, username));
-      return true;
     case 'help':
       await sendFn(buildHelpView());
       return true;

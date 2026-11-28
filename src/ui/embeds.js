@@ -591,21 +591,38 @@ export function buildBossEmbed({ bossState, ended = false, defeated = false, pay
 export function buildHelpEmbed() {
   return new EmbedBuilder()
     .setColor(THEME.ocean)
-    .setTitle('📘 Hướng Dẫn Bot Câu Cá')
+    .setTitle('📘 Danh Sách Lệnh Đầy Đủ — Bot Câu Cá')
     .addFields(
       {
-        name: '🎛️ 4 Lệnh Slash (/)',
+        name: '🎛️ Lệnh Slash (/)',
         value: [
-          '`/hoso` — **Trung tâm chính** (Trang bị, Shop, Bể cá, Thời tiết, Nhiệm vụ, Rương, Bách khoa, BXH)',
-          '`/fish` — **Bến câu tối giản** (Câu cá, Giỏ cá, Bán cá & về Hồ sơ)',
-          '`/afk` — **Treo câu AFK** (Tự câu tối đa 8 giờ, xem chỉ số & thu hoạch)',
-          '`/admin` — Quản trị kênh, Boss, Giờ Vàng, Sao lưu theo từng server'
+          '`/fish` — Mở bến câu tối giản (Quăng cần, Giỏ cá, Bán cá, Hồ sơ)',
+          '`/hoso [nguoi_choi]` — Trung tâm hồ sơ của bạn (hoặc xem người khác)',
+          '`/afk` — Mở bảng treo câu tự động (tối đa 8 giờ/phiên)'
         ].join('\n')
       },
       {
         name: '⚡ Lệnh gõ nhanh (dấu chấm `.`)',
-        value: '`.f` (câu) • `.afk` (treo máy) • `.ban` (bán) • `.tui` (giỏ cá) • `.hoso` • `.shop` • `.daily` • `.nv` • `.beca` • `.ruong` • `.chetao` • `.khu` • `.top` • `.tu`'
+        value: [
+          '`.f` / `.cau` — Quăng cần câu cá nhanh',
+          '`.afk` — Mở bảng treo câu AFK (tối đa 8 giờ)',
+          '`.ban` / `.sell` `[all | thuong | kha | hiem | suthi | huyenthoai | thanthoai]` — Mở bảng bán hoặc bán nhanh theo bậc',
+          '`.hoso` / `.profile` `[@người_chơi]` — Mở trung tâm Hồ sơ (Cửa hàng, Giỏ cá, Bể cá, Điểm danh, Nhiệm vụ, Rương, Chế tạo, Khu vực, Bách khoa, BXH...)',
+          '`.hd` / `.help` — Hiện danh sách lệnh này'
+        ].join('\n')
+      },
+      {
+        name: '🛠️ Quản Trị Server (`/admin`)',
+        value: [
+          '`/admin kenh-cau` — Khóa/mở danh sách kênh được phép câu',
+          '`/admin kenh-sukien` — Đặt kênh thông báo Boss & Giờ Vàng',
+          '`/admin goi-boss` — Triệu hồi Boss Server',
+          '`/admin gio-vang` — Bật Giờ Vàng thủ công (5–120 phút)',
+          '`/admin trang-thai` — Xem uptime, RAM, thống kê & sao lưu',
+          '`/admin thuong` *(Chủ bot)* — Cộng/trừ xu người chơi',
+          '`/admin backup` *(Chủ bot)* — Tạo & tải file sao lưu SQLite `.db.gz`'
+        ].join('\n')
       }
     )
-    .setFooter({ text: 'Mẹo: Bấm nút ở bảng /fish, /afk hoặc /hoso để thao tác nhanh tại chỗ' });
+    .setFooter({ text: 'Mẹo: Bấm nút trên /fish, /afk hoặc /hoso để thao tác nhanh tại chỗ' });
 }

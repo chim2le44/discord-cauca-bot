@@ -11,10 +11,11 @@ import {
   extractOwnerId,
   isAdminMember
 } from '../src/interactions/guards.js';
-import { formatCoins, renderProgressBar, buildFishDashboardEmbed } from '../src/ui/embeds.js';
+import { formatCoins, renderProgressBar, buildFishDashboardEmbed, buildHelpEmbed } from '../src/ui/embeds.js';
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, getAssetPath } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
+import { parsePrefixCommand } from '../src/commands/prefix/index.js';
 import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
 
 test('channel restriction opens when empty, restricts when configured, respects UseApplicationCommands, and migrates legacy channels', async () => {
@@ -111,4 +112,19 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   const dexView = buildDexView({ db, repo }, 'u1', 'Minh', 'vuc_sau');
   assert.ok(dexView.embeds[0].data.description.length <= 4096);
   db.close();
+});
+
+test('.hd alias maps to help and buildHelpEmbed lists full commands within Discord limits', () => {
+  assert.deepEqual(parsePrefixCommand('.hd'), { cmd: 'help', args: [] });
+  const helpEmbed = buildHelpEmbed();
+  const fields = helpEmbed.data.fields || [];
+  assert.equal(fields.length, 3);
+  for (const field of fields) {
+    assert.ok(field.value.length > 0 && field.value.length <= 1024, `field ${field.name} length ${field.value.length}`);
+  }
+  const combined = fields.map((f) => f.value).join('\n');
+  for (const token of ['.hd', '.f', '.afk', '.ban', '.hoso', '/admin backup']) {
+    assert.ok(combined.includes(token), `missing ${token} in help embed`);
+  }
+  assert.equal(combined.includes('.chetao'), false);
 });

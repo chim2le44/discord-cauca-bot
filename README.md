@@ -9,7 +9,7 @@ Bot câu cá Discord viết bằng **Node.js (ESM)**, sử dụng **`discord.js`
   - `/hoso` — Trung tâm chính (hoặc xem hồ sơ người chơi khác): Trang bị, Cửa hàng, Bể cá, Khu vực & Thời tiết, Treo câu AFK, Nhiệm vụ & Điểm danh, Rương & Chế tạo, Bách khoa cá, Danh hiệu, Bảng xếp hạng.
   - `/afk` — Treo câu tự động tối đa 8 giờ/phiên (bền vững qua SQLite, tự bán cá tràn giỏ, xem sản lượng dự kiến).
   - `/admin` — Quản trị độc lập theo từng server: khóa kênh câu, chọn kênh sự kiện, gọi Boss, bật Giờ Vàng, xem trạng thái, thưởng/trừ xu & backup SQLite.
-- **Lệnh gõ nhanh dấu chấm (`.`):** `.f` (câu), `.afk` (treo máy), `.ban` (bán cá), `.tui`, `.hoso`, `.shop`, `.daily`, `.nv`, `.beca`, `.ruong`, `.chetao`, `.khu`, `.top`, `.tu`, `.help`.
+- **Lệnh gõ nhanh dấu chấm (`.`):** `.f` (câu), `.afk` (treo máy), `.ban` (bán cá), `.hoso` (hồ sơ trung tâm), `.hd` / `.help` (xem danh sách lệnh).
 - **Hệ thống gameplay đầy đủ:** 5 khu vực câu, thời tiết xoay vòng & Giờ Vàng theo server, Boss Server co-op, Bể cá sinh xu thụ động 24h, rương kho báu & chế tạo buff/mồi.
 - **An toàn vận hành:** Giao dịch SQLite nguyên tử (`BEGIN IMMEDIATE`), khóa tiến trình `.cauca.lock` chống chạy trùng, phân quyền Chủ bot (`OWNER_IDS` + chủ ứng dụng Discord) cho lệnh `/admin thuong` & `/admin backup`, tự động sao lưu hằng ngày lúc 04:00 (giờ VN).
 

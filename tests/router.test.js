@@ -22,7 +22,10 @@ test('parsePrefixCommand ignores normal chat starting with dots and recognizes a
   assert.equal(parsePrefixCommand('hello .f'), null);
   assert.deepEqual(parsePrefixCommand('.F'), { cmd: 'f', args: [] });
   assert.deepEqual(parsePrefixCommand('.Ban all'), { cmd: 'ban', args: ['all'] });
-  assert.deepEqual(parsePrefixCommand('.cuahang'), { cmd: 'shop', args: [] });
+  assert.deepEqual(parsePrefixCommand('.profile'), { cmd: 'hoso', args: [] });
+  assert.equal(parsePrefixCommand('.cuahang'), null);
+  assert.equal(parsePrefixCommand('.tui'), null);
+  assert.equal(parsePrefixCommand('.beca'), null);
 });
 
 test('handleComponentInteraction blocks non-owner ephemerally without mutating owner state', async () => {
