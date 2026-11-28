@@ -8,6 +8,7 @@ import { ARENA_MAX_ROUNDS, PVE_DAILY_REWARD_CAP, PVE_TIERS, PVP_DAILY_REWARD_CAP
 import { HUNT_DAILY_CAP, HUNT_MOVES } from '../game/hunt.js';
 import { computePetStats, getEffectiveStamina, getPetCapacityUpgradeCost, MAX_PET_CAPACITY, MAX_PET_LEVEL, petXpToNextLevel } from '../game/pet.js';
 import { formatCoins, renderProgressBar } from './embeds.js';
+import { ASSET_NAMES, getAssetUrl, getHuntResultGifName, getPetAssetName } from './assets.js';
 
 function getItemMeta(id) {
   return ITEM_MAP[id] || PET_ITEM_MAP[id] || { name: id, emoji: '📦' };
@@ -37,6 +38,7 @@ export function buildPetHubEmbed({ username, user, activePet, stats, bonuses, pe
         { name: '🏹 Săn hôm nay', value: `**${stats.daily_hunts}/${HUNT_DAILY_CAP}**`, inline: true },
         { name: '⚔️ Thưởng ngày', value: `PvE: **${stats.daily_pve_rewards}/${PVE_DAILY_REWARD_CAP}** • PvP: **${stats.daily_pvp_rewards}/${PVP_DAILY_REWARD_CAP}**`, inline: true }
       )
+      .setThumbnail(getAssetUrl(ASSET_NAMES.IDLE_PNG))
       .setFooter({ text: `💰 ${formatCoins(user.coins)} xu  •  Gõ /dau @người_chơi để thách đấu 1v1` });
   }
 
@@ -71,6 +73,7 @@ export function buildPetHubEmbed({ username, user, activePet, stats, bonuses, pe
       { name: '🏆 PvP ELO', value: `**${formatCoins(stats.elo)}** (${stats.pvp_wins}W-${stats.pvp_losses}L)`, inline: true },
       { name: '📅 Hạn mức ngày', value: `Săn **${stats.daily_hunts}/${HUNT_DAILY_CAP}** • PvE **${stats.daily_pve_rewards}/${PVE_DAILY_REWARD_CAP}** • PvP **${stats.daily_pvp_rewards}/${PVP_DAILY_REWARD_CAP}**`, inline: true }
     )
+    .setThumbnail(getAssetUrl(getPetAssetName(activePet.species_id)))
     .setFooter({ text: `💰 ${formatCoins(user.coins)} xu  •  Gõ /dau @người_chơi [xu] để thách đấu 1v1` });
 }
 
@@ -115,6 +118,7 @@ export function buildPetTeamEmbed({ username, pets, selectedPet, user, nowMs = D
       '',
       `**Danh sách (${pets.length}/${cap} ô):**\n${listPreview}`
     ].join('\n'))
+    .setThumbnail(getAssetUrl(getPetAssetName(selectedPet.species_id)))
     .setFooter({ text: `Mở rộng kho (+2 ô): ${upgCost}  •  💰 ${formatCoins(user.coins)} xu` });
 }
 
@@ -137,6 +141,7 @@ export function buildPetFeedEmbed({ username, pet, fishList, itemMap, nowMs = Da
         ? `🐟 Có **${fishList.length}** con cá chưa khóa trong giỏ sẵn sàng cho ăn (cá 🔒 & cá 🐠 Bể cá luôn được bảo vệ).`
         : '🐟 Không có cá chưa khóa trong giỏ để cho ăn.'
     ].join('\n'))
+    .setThumbnail(getAssetUrl(getPetAssetName(pet.species_id)))
     .setFooter({ text: `${username}  •  Cho ăn cá tươi vừa tăng EXP vừa hồi thể lực!` });
 }
 
@@ -189,6 +194,7 @@ export function buildHuntPrepEmbed({ username, user, zone, weather, stats, fishL
         ? `🐟 Chọn **1 con cá mồi** bên dưới để lên đường (cá bậc cao tăng tỉ lệ gặp thú hiếm & tỉ lệ bắt!).`
         : '⚠️ Giỏ của bạn chưa có cá chưa khóa nào làm mồi! Hãy `/fish` câu vài con cá trước nhé.'
     ].join('\n'))
+    .setImage(getAssetUrl(ASSET_NAMES.HUNT_PREP_GIF))
     .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu` });
 }
 
@@ -210,11 +216,16 @@ export function buildHuntSessionEmbed({ username, session }) {
       `**Bước ${stepNum}/${session.sequence.length}:** ${session.stepPrompts[session.stepIndex] || 'Chọn thao tác!'}`,
       `👉 Tín hiệu chuẩn: **${expectedMove?.emoji || ''} ${expectedMove?.label || ''}**`
     ].join('\n'))
+    .setThumbnail(getAssetUrl(getPetAssetName(session.species.id)))
+    .setImage(getAssetUrl(ASSET_NAMES.HUNT_ENCOUNTER_GIF))
     .setFooter({ text: `${username}  •  Hết hạn trong 20 giây` });
 }
 
 export function buildHuntResultEmbed({ username, result }) {
   const r = RARITIES[result.species.rarity];
+  const thumbUrl = getAssetUrl(getPetAssetName(result.species.id));
+  const resultImgUrl = getAssetUrl(getHuntResultGifName(result));
+
   if (result.caught && result.convertedToShards) {
     return new EmbedBuilder()
       .setColor(0xf59e0b)
@@ -223,6 +234,8 @@ export function buildHuntResultEmbed({ username, result }) {
         `Kho Pet đã đầy nên hệ thống tự quy đổi thành:`,
         `✨ **+${result.convertShards + result.shardCount} Mảnh Linh Thú** & 🦷 **+${result.convertFang + result.fangCount} Nanh Thủy Thú**!`
       ].join('\n'))
+      .setThumbnail(thumbUrl)
+      .setImage(resultImgUrl)
       .setFooter({ text: `${username}  •  Vào Đội Pet để mở rộng kho chứa` });
   }
 
@@ -236,6 +249,8 @@ export function buildHuntResultEmbed({ username, result }) {
         `🧬 IV: HP **${result.pet.iv_hp}** · ATK **${result.pet.iv_atk}** · DEF **${result.pet.iv_def}** · SPD **${result.pet.iv_spd}**`,
         `🎁 Chiến lợi phẩm: 🦷 Nanh Thủy Thú x${result.fangCount}, ✨ Mảnh Linh Thú x${result.shardCount}${extra ? `, ${extra}` : ''}`
       ].join('\n'))
+      .setThumbnail(thumbUrl)
+      .setImage(resultImgUrl)
       .setFooter({ text: `${username}  •  Dùng Đội Pet để xuất chiến nhận nội tại Câu Cá` });
   }
 
@@ -246,6 +261,8 @@ export function buildHuntResultEmbed({ username, result }) {
       `Rất tiếc! Tỉ lệ bắt lúc kết thúc là **${Math.round(result.catchChance * 100)}%**.`,
       `🎁 Nhặt được trên đường về: 🦷 Nanh Thủy Thú x${result.consolationFang}${result.bonusShard ? ', ✨ Mảnh Linh Thú x1' : ''}${result.deepSoul ? ', 🔮 Hồn Thủy Quái x1' : ''}`
     ].join('\n'))
+    .setThumbnail(thumbUrl)
+    .setImage(resultImgUrl)
     .setFooter({ text: `${username}  •  Chế tạo Lưới tốt hơn hoặc dùng cá hiếm làm mồi nhé!` });
 }
 

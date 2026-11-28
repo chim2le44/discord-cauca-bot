@@ -201,7 +201,7 @@ function main() {
     try {
       if (interaction.isChatInputCommand()) {
         await handleSlashCommand(ctx, interaction);
-      } else if (interaction.isButton() || interaction.isStringSelectMenu()) {
+      } else if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
         await handleComponentInteraction(ctx, interaction);
       }
     } catch (err) {

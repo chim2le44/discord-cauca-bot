@@ -81,6 +81,14 @@ test('feedPetWithFish blocks locked/aquarium fish and feeds unlocked fish atomic
   const bad2 = feedPetWithFish({ db, repo, userId: 'u1', petId, fishRowIds: [fAq] });
   assert.equal(bad2.ok, false);
 
+  const fValid = repo.addFish('u1', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 30 });
+  const partialBad = feedPetWithFish({ db, repo, userId: 'u1', petId, fishRowIds: [fValid, fLocked] });
+  assert.equal(partialBad.ok, false);
+  assert.ok(repo.getFishById('u1', fValid), 'valid fish must not be deleted when batch contains locked fish');
+  const dupBad = feedPetWithFish({ db, repo, userId: 'u1', petId, fishRowIds: [fValid, fValid] });
+  assert.equal(dupBad.ok, false);
+  assert.ok(repo.getFishById('u1', fValid), 'valid fish must not be deleted on duplicate IDs');
+
   const fOk = repo.addFish('u1', { fishId: 'ca_chep_vang', rarity: 'rare', weight: 2.0, price: 300, isGiant: true });
   const ok = feedPetWithFish({ db, repo, userId: 'u1', petId, fishRowIds: [fOk] });
   assert.equal(ok.ok, true);

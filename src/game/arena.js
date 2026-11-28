@@ -431,11 +431,11 @@ export function createArenaManager({ db, repo }) {
     }
 
     if (skillEffect) {
-      if (skillEffect.type === 'heal_max_hp') {
+      if (skillEffect.type === 'heal_max_hp' && attacker.hp > 0) {
         const heal = Math.round(attacker.maxHp * skillEffect.pct);
         attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
         logs.push(`💚 **${attacker.nickname}** hồi **+${heal} HP**`);
-      } else if (skillEffect.type === 'lifesteal' || skillEffect.type === 'lifesteal_atk_down') {
+      } else if ((skillEffect.type === 'lifesteal' || skillEffect.type === 'lifesteal_atk_down') && attacker.hp > 0) {
         const pct = skillEffect.lifestealPct || skillEffect.pct;
         const heal = Math.max(1, Math.round(finalDmg * pct));
         attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
@@ -751,16 +751,22 @@ export function createArenaManager({ db, repo }) {
     }
 
     if (match.p1.consecutiveTimeouts >= 2 && (!match.isPve && match.p2.consecutiveTimeouts >= 2)) {
+      const logs = ['⏱️ Cả hai quá giờ liên tiếp — hòa!'];
+      match.lastLog = logs;
       const settlement = settleFinishedMatch(match, null, 'double_timeout_draw', nowMs, rng);
-      return { ok: true, status: 'finished', roundLog: ['⏱️ Cả hai quá giờ liên tiếp — hòa!'], settlement, match };
+      return { ok: true, status: 'finished', roundLog: logs, settlement, match };
     }
     if (match.p1.consecutiveTimeouts >= 2) {
+      const logs = [`⏱️ **${match.p1.nickname}** quá giờ 2 hiệp liên tiếp — xử thua!`];
+      match.lastLog = logs;
       const settlement = settleFinishedMatch(match, match.p2.userId, 'timeout_forfeit', nowMs, rng);
-      return { ok: true, status: 'finished', roundLog: [`⏱️ **${match.p1.nickname}** quá giờ 2 hiệp liên tiếp — xử thua!`], settlement, match };
+      return { ok: true, status: 'finished', roundLog: logs, settlement, match };
     }
     if (!match.isPve && match.p2.consecutiveTimeouts >= 2) {
+      const logs = [`⏱️ **${match.p2.nickname}** quá giờ 2 hiệp liên tiếp — xử thua!`];
+      match.lastLog = logs;
       const settlement = settleFinishedMatch(match, match.p1.userId, 'timeout_forfeit', nowMs, rng);
-      return { ok: true, status: 'finished', roundLog: [`⏱️ **${match.p2.nickname}** quá giờ 2 hiệp liên tiếp — xử thua!`], settlement, match };
+      return { ok: true, status: 'finished', roundLog: logs, settlement, match };
     }
 
     return resolveRound(match, a1 || 'basic', a2 || 'basic', nowMs, rng);

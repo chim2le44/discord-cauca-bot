@@ -11,5 +11,9 @@ export async function execute(ctx, interaction) {
     interaction.user.id,
     interaction.member?.displayName || interaction.user.username
   );
+  if (view.files?.length > 0) {
+    await interaction.deferReply();
+    return interaction.editReply(view);
+  }
   return interaction.reply(view);
 }

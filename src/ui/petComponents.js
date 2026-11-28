@@ -90,12 +90,14 @@ export function buildPetTeamComponents(ownerId, pets, selectedPet, user, itemMap
     }
   }
 
-  rows.push(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`pet:capacity:${ownerId}`).setLabel('Mở rộng kho (+2 ô)').setEmoji('⬆️').setStyle(ButtonStyle.Secondary).setDisabled((user.pet_capacity ?? 6) >= 12),
-      new ButtonBuilder().setCustomId(`pet:home:${ownerId}`).setLabel('Trung tâm Pet').setEmoji('🐾').setStyle(ButtonStyle.Primary)
-    )
-  );
+  const navButtons = [
+    new ButtonBuilder().setCustomId(`pet:capacity:${ownerId}`).setLabel('Mở rộng kho (+2 ô)').setEmoji('⬆️').setStyle(ButtonStyle.Secondary).setDisabled((user.pet_capacity ?? 6) >= 12),
+    new ButtonBuilder().setCustomId(`pet:home:${ownerId}`).setLabel('Trung tâm Pet').setEmoji('🐾').setStyle(ButtonStyle.Primary)
+  ];
+  if (selectedPet) {
+    navButtons.splice(1, 0, new ButtonBuilder().setCustomId(`pet:rename:${selectedPet.id}:${ownerId}`).setLabel('Đổi tên').setEmoji('✏️').setStyle(ButtonStyle.Secondary));
+  }
+  rows.push(new ActionRowBuilder().addComponents(...navButtons));
   return rows;
 }
 

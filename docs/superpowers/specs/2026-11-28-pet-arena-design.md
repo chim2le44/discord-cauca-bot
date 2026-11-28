@@ -46,7 +46,7 @@ Mở rộng vòng lặp gameplay của `cauca-bot` từ câu cá đơn thuần s
 - **Dependencies sản xuất:** Chỉ giữ **`discord.js` (`^14.x`)** và **`dotenv` (`^16.x`)** — không thêm thư viện ngoài.
 - **Cơ sở dữ liệu:** `node:sqlite` (`DatabaseSync`), chạy với `WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `journal_size_limit = 8388608`.
 - **Múi giờ chuẩn:** `Asia/Ho_Chi_Minh` (`UTC+7`) cho reset giới hạn ngày (`daily_hunts`, `daily_pvp_rewards`, `daily_pve_rewards`).
-- **Hạn mức Wispbyte Free:** 512 MB RAM, 35% CPU, 1 GB disk — không thêm asset ảnh nặng, không giữ lịch sử trận đấu trong RAM sau khi kết thúc.
+- **Hạn mức Wispbyte Free:** 512 MB RAM, 35% CPU, 1 GB disk — không dùng Canvas/Sharp runtime, chỉ dùng bộ asset pixel tĩnh siêu nhẹ (`kafka_hunt_*.gif` + 15 `pet_*.png` trong `assets/`, phục vụ qua jsDelivr CDN, không giữ lịch sử trận đấu trong RAM sau khi kết thúc).
 - **Tương thích ngược:** Toàn bộ 52 test hiện tại phải giữ nguyên hành vi đúng; chỉ cập nhật các test kiểm tra danh sách slash command (`SLASH_COMMANDS`) và lệnh `.hd` khi thêm `/pet`, `/dau`, `.pet`, `.san`, `.dau`.
 - **Ngôn ngữ:** 100% Tiếng Việt tự nhiên, rõ ràng trên toàn bộ UI/embed/thông báo lỗi.
 
@@ -363,7 +363,7 @@ Hàm `getActivePetBonuses(repo, userId)` đọc `users.active_pet_id` → nạp 
   - `src/game/pet.js` — Tính chỉ số, IV, XP/Lv, hồi thể lực lười, cho ăn cá/bánh, trang bị, tiến hóa, phóng thích, `getActivePetBonuses`.
   - `src/game/hunt.js` — Điều kiện săn, chọn cá mồi, mini-game thu phục 3 bước trong RAM (TTL 20s), kết toán nguyên tử.
   - `src/game/arena.js` — Quản lý phiên thách đấu + trận đấu 1v1 PvP/PvE trong RAM (TTL 60s lời mời, 25s/lượt), công thức chiến đấu 4 nút, ELO & pair cooldown.
-  - `src/ui/petEmbeds.js`, `src/ui/petComponents.js` — Embed và Component cho toàn bộ màn hình `/pet`, Đi Săn, Đấu Trường.
+  - `src/ui/petEmbeds.js`, `src/ui/petComponents.js` — Embed và Component cho toàn bộ màn hình `/pet`, Đi Săn, Đấu Trường (gắn ảnh từ `src/ui/assets.js`: `HUNT_PREP_GIF` cho chuẩn bị săn, `HUNT_ENCOUNTER_GIF` + `getPetAssetName(speciesId)` cho mini-game săn, `getHuntResultGifName(result)` + `getPetAssetName(speciesId)` cho kết quả săn, và `getPetAssetName(pet.species_id)` làm thumbnail trên `/pet`).
   - `src/interactions/petViews.js`, `src/interactions/petRouter.js` — View builder và router namespace `pet:*`, `hunt:*`, `arena:*`.
   - `src/commands/slash/pet.js`, `src/commands/slash/dau.js` — 2 lệnh Slash mới.
 - **Sửa có kiểm soát:**

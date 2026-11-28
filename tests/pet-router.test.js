@@ -233,3 +233,125 @@ test('send failure cancels hunt and pve arena sessions immediately', async () =>
   assert.equal(ctx.arenaManager.hasActiveParticipant('u1'), false);
   ctx.db.close();
 });
+
+test('Review fixes: Round 1 arms turn timer, arena:accept cleans up on send error, PvE loss never inserts npc_* users, and hunt prep includes high-rarity bait', async () => {
+  const ctx = createTestCtx();
+  ctx.repo.getOrCreateUser('u1');
+  ctx.repo.getOrCreateUser('u2');
+  const p1 = ctx.repo.addPet('u1', { speciesId: 'pet_turtle_moss' });
+  const p2 = ctx.repo.addPet('u2', { speciesId: 'pet_crab_ember' });
+  ctx.repo.updateUser('u1', { active_pet_id: p1, coins: 5000 });
+  ctx.repo.updateUser('u2', { active_pet_id: p2, coins: 5000 });
+
+  // 1) Round 1 arms turnTimer in both PvP accept and PvE start
+  const inv = ctx.arenaManager.createPvpInvite({
+    challengerId: 'u1', challengerName: 'Minh',
+    opponentId: 'u2', opponentName: 'Lan',
+    bet: 0, channelId: 'ch1', guildId: 'g1'
+  }).invite;
+
+  let acceptEdit = null;
+  await handleComponentInteraction(ctx, {
+    customId: `arena:accept:${inv.id}:global`,
+    user: { id: 'u2', username: 'Lan' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => { acceptEdit = p; return { id: 'm1', edit: async () => {} }; }
+  });
+  const pvpMatchId = acceptEdit.components[0].components[0].toJSON().custom_id.split(':')[2];
+  const pvpMatch = ctx.arenaManager.getMatch(pvpMatchId);
+  assert.ok(pvpMatch.turnTimer !== null, 'PvP Round 1 must arm turnTimer');
+  ctx.arenaManager.cancelMatch(pvpMatchId);
+
+  // 2) arena:accept failure cancels match so neither user is stuck busy
+  const invFail = ctx.arenaManager.createPvpInvite({
+    challengerId: 'u1', challengerName: 'Minh',
+    opponentId: 'u2', opponentName: 'Lan',
+    bet: 0, channelId: 'ch1', guildId: 'g1'
+  }).invite;
+  await assert.rejects(() =>
+    handleComponentInteraction(ctx, {
+      customId: `arena:accept:${invFail.id}:global`,
+      user: { id: 'u2', username: 'Lan' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      update: async () => { throw new Error('Discord update error'); }
+    })
+  );
+  assert.equal(ctx.arenaManager.hasActiveParticipant('u1'), false);
+  assert.equal(ctx.arenaManager.hasActiveParticipant('u2'), false);
+
+  // 3) PvE start arms Round 1 turnTimer AND PvE loss/forfeit never inserts npc_* into users/arena_stats
+  let capturedPve = null;
+  const ctx2 = createTestCtx();
+  ctx2.repo.getOrCreateUser('u1');
+  const px = ctx2.repo.addPet('u1', { speciesId: 'pet_turtle_moss' });
+  ctx2.repo.updateUser('u1', { active_pet_id: px });
+  await executePveStartFlow(ctx2, {
+    userId: 'u1',
+    username: 'Minh',
+    tier: 'novice',
+    channelId: 'ch1',
+    sendFn: async (p) => { capturedPve = p; return { id: 'pve_msg2', edit: async () => {} }; }
+  });
+  const pveId = capturedPve.components[0].components[0].toJSON().custom_id.split(':')[2];
+  assert.ok(ctx2.arenaManager.getMatch(pveId).turnTimer !== null, 'PvE Round 1 must arm turnTimer');
+
+  await handleComponentInteraction(ctx2, {
+    customId: `arena:act:${pveId}:forfeit:global`,
+    user: { id: 'u1', username: 'Minh' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => p
+  });
+  assert.equal(ctx2.repo.getUser('npc_novice'), null, 'PvE loss must not create npc_novice in users');
+  assert.equal(ctx2.db.prepare("SELECT COUNT(*) AS cnt FROM arena_stats WHERE user_id LIKE 'npc_%'").get().cnt, 0);
+
+  // 4) Hunt prep shows high-rarity unlocked fish even when >25 cheaper fish exist
+  for (let i = 0; i < 30; i += 1) {
+    ctx2.repo.addFish('u1', { fishId: 'ca_ro', rarity: 'common', weight: 0.2, price: 15 });
+  }
+  const mythicFishId = ctx2.repo.addFish('u1', { fishId: 'hai_long_than_thoai', rarity: 'mythic', weight: 200, price: 15000 });
+  const { buildHuntPrepView } = await import('../src/interactions/petViews.js');
+  const prep = buildHuntPrepView(ctx2, 'u1', 'Minh', {});
+  const baitOpts = prep.components[2].components[0].toJSON().options.map((o) => Number(o.value));
+  assert.ok(baitOpts.includes(mythicFishId), 'Hunt bait select must include high-value unlocked fish beyond top 25 cheapest');
+
+  // 5) pet:renamesubmit renames pet via modal flow
+  let renameFollowUp = null;
+  await handleComponentInteraction(ctx2, {
+    customId: `pet:renamesubmit:${px}:u1`,
+    user: { id: 'u1', username: 'Minh' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    fields: { getTextInputValue: () => 'Tiểu Rùa' },
+    update: async (p) => p,
+    followUp: async (p) => { renameFollowUp = p; }
+  });
+  assert.ok(renameFollowUp.content.includes('Tiểu Rùa'));
+  assert.equal(ctx2.repo.getPetById('u1', px).nickname, 'Tiểu Rùa');
+
+  // 6) ASSET_BASE_URL=local attaches PNG/GIF files and defers /pet reply
+  const prevAssetEnv = process.env.ASSET_BASE_URL;
+  process.env.ASSET_BASE_URL = 'local';
+  try {
+    let deferred = false;
+    let edited = null;
+    await executePet(ctx2, {
+      user: { id: 'u1', username: 'Minh' },
+      member: { displayName: 'Minh' },
+      guildId: 'g1',
+      deferReply: async () => { deferred = true; },
+      editReply: async (p) => { edited = p; }
+    });
+    assert.equal(deferred, true);
+    assert.equal(edited.files.length, 1);
+    assert.equal(buildHuntPrepView(ctx2, 'u1', 'Minh', {}).files.length, 1);
+  } finally {
+    if (prevAssetEnv === undefined) delete process.env.ASSET_BASE_URL;
+    else process.env.ASSET_BASE_URL = prevAssetEnv;
+  }
+
+  ctx.db.close();
+  ctx2.db.close();
+});

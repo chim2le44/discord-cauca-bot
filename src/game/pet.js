@@ -192,23 +192,32 @@ export function feedPetWithFish({ db, repo, userId, petId, fishRowIds, nowMs = D
   if (!Array.isArray(fishRowIds) || fishRowIds.length === 0) {
     return { ok: false, reason: 'no_fish' };
   }
+  const uniqueIds = [...new Set(fishRowIds)];
+  if (uniqueIds.length !== fishRowIds.length) {
+    return { ok: false, reason: 'duplicate_fish' };
+  }
 
   return runInTransaction(db, () => {
     const pet = repo.getPetById(userId, petId);
     if (!pet) return { ok: false, reason: 'pet_not_found' };
+
+    const validatedFish = [];
+    for (const rowId of uniqueIds) {
+      const fish = repo.getFishById(userId, rowId);
+      if (!fish || fish.locked === 1 || fish.in_aquarium === 1) {
+        return { ok: false, reason: 'fish_protected' };
+      }
+      validatedFish.push(fish);
+    }
 
     const eff = getEffectiveStamina(pet, nowMs);
     let totalExp = 0;
     let totalStamina = 0;
     let fedCount = 0;
 
-    for (const rowId of fishRowIds) {
-      const fish = repo.getFishById(userId, rowId);
-      if (!fish || fish.locked === 1 || fish.in_aquarium === 1) {
-        return { ok: false, reason: 'fish_protected' };
-      }
-      if (!repo.deleteFishById(userId, rowId)) {
-        return { ok: false, reason: 'fish_protected' };
+    for (const fish of validatedFish) {
+      if (!repo.deleteFishById(userId, fish.id)) {
+        throw new Error('Dữ liệu cá thay đổi đồng thời.');
       }
       const fishExp = Math.max(15, Math.round(fish.price * 0.45 * (fish.is_giant ? 1.3 : 1)));
       const fishStamina = FISH_STAMINA_BY_RARITY[fish.rarity] || 15;

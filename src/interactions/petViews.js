@@ -4,6 +4,7 @@ import { advanceQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
 import { getActivePetBonuses } from '../game/pet.js';
+import { ASSET_NAMES, getAssetFiles, getHuntResultGifName, getPetAssetName } from '../ui/assets.js';
 import {
   buildArenaBattleEmbed,
   buildArenaInviteEmbed,
@@ -37,9 +38,11 @@ export function buildPetHubView(ctx, userId, username) {
   const stats = ctx.repo.getOrCreateArenaStats(userId, new Date(nowMs));
   const bonuses = getActivePetBonuses(ctx.repo, userId);
   const petCount = ctx.repo.countUserPets(userId);
+  const assetName = activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG;
   return {
     embeds: [buildPetHubEmbed({ username, user, activePet, stats, bonuses, petCount, nowMs })],
-    components: buildPetHubComponents(userId, Boolean(activePet))
+    components: buildPetHubComponents(userId, Boolean(activePet)),
+    files: getAssetFiles(assetName)
   };
 }
 
@@ -54,7 +57,8 @@ export function buildPetTeamView(ctx, userId, username, selectedPetId = 0) {
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
   return {
     embeds: [buildPetTeamEmbed({ username, pets, selectedPet, user, nowMs })],
-    components: buildPetTeamComponents(userId, pets, selectedPet, user, itemMap)
+    components: buildPetTeamComponents(userId, pets, selectedPet, user, itemMap),
+    files: selectedPet ? getAssetFiles(getPetAssetName(selectedPet.species_id)) : []
   };
 }
 
@@ -68,7 +72,8 @@ export function buildPetFeedView(ctx, userId, username, petId = 0) {
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
   return {
     embeds: [buildPetFeedEmbed({ username, pet, fishList, itemMap, nowMs })],
-    components: buildPetFeedComponents(userId, pet, fishList, itemMap)
+    components: buildPetFeedComponents(userId, pet, fishList, itemMap),
+    files: getAssetFiles(getPetAssetName(pet.species_id))
   };
 }
 
@@ -89,11 +94,19 @@ export function buildHuntPrepView(ctx, userId, username, { zoneId = null, trapId
   const zone = ZONE_MAP[targetZoneId] || ZONE_MAP.ao_lang;
   const weather = getWeatherState(ctx.repo, nowMs, guildId).weather;
   const stats = ctx.repo.getOrCreateArenaStats(userId, new Date(nowMs));
-  const fishList = ctx.repo.listUnlockedSellableFish(userId, 25);
+  const cheapFish = ctx.repo.listUnlockedSellableFish(userId, 15);
+  const rareFish = ctx.repo.listUnlockedPriciestFish?.(userId, 10) || [];
+  const seenFish = new Set();
+  const fishList = [...cheapFish, ...rareFish].filter((f) => {
+    if (seenFish.has(f.id)) return false;
+    seenFish.add(f.id);
+    return true;
+  }).slice(0, 25);
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
   return {
     embeds: [buildHuntPrepEmbed({ username, user, zone, weather, stats, fishList, itemMap, selectedTrapId: trapId })],
-    components: buildHuntPrepComponents(userId, unlocked, targetZoneId, fishList, itemMap, trapId)
+    components: buildHuntPrepComponents(userId, unlocked, targetZoneId, fishList, itemMap, trapId),
+    files: getAssetFiles(ASSET_NAMES.HUNT_PREP_GIF)
   };
 }
 
@@ -151,7 +164,8 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
         await session.editRef(
           toUpdatePayload({
             embeds: [buildHuntResultEmbed({ username, result })],
-            components: buildHuntResultComponents(userId)
+            components: buildHuntResultComponents(userId),
+            files: getAssetFiles(getHuntResultGifName(result))
           })
         ).catch(() => {});
       }
@@ -167,7 +181,8 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
     sentMsg = await sendFn(
       toUpdatePayload({
         embeds: [buildHuntSessionEmbed({ username, session: res.session })],
-        components: buildHuntSessionComponents(userId)
+        components: buildHuntSessionComponents(userId),
+        files: getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)
       })
     );
   } catch (err) {
@@ -228,13 +243,17 @@ export async function executePvpChallengeFlow(ctx, { challengerId, challengerNam
   return sentMsg;
 }
 
-export function attachMatchTimeoutHandler(ctx, match) {
-  match.onTurnTimeout = async (res, m) => {
+export function createArenaTimeoutHandler(ctx) {
+  return async (res, m) => {
     if (!res?.ok) return;
     if (res.status === 'finished' && res.settlement) {
-      if (res.settlement.winnerId && !res.settlement.isDraw) {
+      const winnerIsHuman = res.settlement.winnerId && !res.settlement.isDraw && (!res.settlement.isPve || res.settlement.winnerId === m.p1.userId);
+      if (winnerIsHuman) {
         advanceQuests(ctx.db, res.settlement.winnerId, { type: 'arena_win', amount: 1 }, new Date(), ctx.repo);
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.winnerId);
+      }
+      if (res.settlement.loserId && !res.settlement.isPve) {
+        evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
       if (typeof m.messageRef?.edit === 'function') {
         await m.messageRef.edit(
@@ -264,14 +283,13 @@ export async function executePveStartFlow(ctx, { userId, username, tier, channel
     tier,
     channelId,
     guildId,
-    isBusyFn: ctx.isUserBusy
+    isBusyFn: ctx.isUserBusy,
+    onTurnTimeout: createArenaTimeoutHandler(ctx)
   });
 
   if (!res.ok) {
     return sendFn({ content: mapArenaError(res), flags: MessageFlags.Ephemeral });
   }
-
-  attachMatchTimeoutHandler(ctx, res.match);
 
   let sentMsg;
   try {

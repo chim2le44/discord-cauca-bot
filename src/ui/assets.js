@@ -12,8 +12,44 @@ export const ASSET_NAMES = {
   BITE_GIF: 'kafka_bite.gif',
   CATCH_GIF: 'kafka_catch.gif',
   RARE_GIF: 'kafka_rare.gif',
-  IDLE_PNG: 'kafka_idle.png'
+  IDLE_PNG: 'kafka_idle.png',
+  HUNT_PREP_GIF: 'kafka_hunt_prep.gif',
+  HUNT_ENCOUNTER_GIF: 'kafka_hunt_encounter.gif',
+  HUNT_CATCH_GIF: 'kafka_hunt_catch.gif',
+  HUNT_RARE_GIF: 'kafka_hunt_rare.gif',
+  HUNT_ESCAPE_GIF: 'kafka_hunt_escape.gif'
 };
+
+export const PET_ASSET_NAMES = {
+  pet_turtle_moss: 'pet_turtle_moss.png',
+  pet_crab_ember: 'pet_crab_ember.png',
+  pet_eel_spark: 'pet_eel_spark.png',
+  pet_croc_mud: 'pet_croc_mud.png',
+  pet_fox_river: 'pet_fox_river.png',
+  pet_catfish_storm: 'pet_catfish_storm.png',
+  pet_dolphin_tide: 'pet_dolphin_tide.png',
+  pet_mantis_flame: 'pet_mantis_flame.png',
+  pet_octopus_shade: 'pet_octopus_shade.png',
+  pet_seahorse_volt: 'pet_seahorse_volt.png',
+  pet_phoenix_coral: 'pet_phoenix_coral.png',
+  pet_unicorn_sea: 'pet_unicorn_sea.png',
+  pet_eel_abyss: 'pet_eel_abyss.png',
+  pet_kraken_abyss: 'pet_kraken_abyss.png',
+  pet_dragon_tide: 'pet_dragon_tide.png'
+};
+
+export function getPetAssetName(speciesId) {
+  return PET_ASSET_NAMES[speciesId] || ASSET_NAMES.IDLE_PNG;
+}
+
+export function getHuntResultGifName(outcome) {
+  if (!outcome?.caught) return ASSET_NAMES.HUNT_ESCAPE_GIF;
+  const rarity = outcome.species?.rarity ?? outcome.pet?.rarity;
+  if (rarity === 'legendary' || rarity === 'mythic') {
+    return ASSET_NAMES.HUNT_RARE_GIF;
+  }
+  return ASSET_NAMES.HUNT_CATCH_GIF;
+}
 
 export function getAssetPath(name) {
   return path.join(ASSETS_DIR, name);

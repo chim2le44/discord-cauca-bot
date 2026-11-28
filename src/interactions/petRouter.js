@@ -1,4 +1,4 @@
-import { MessageFlags } from 'discord.js';
+import { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { PET_ITEM_MAP } from '../data/petItems.js';
 import { ITEM_MAP } from '../data/items.js';
 import { advanceQuests } from '../game/quests.js';
@@ -11,23 +11,25 @@ import {
   feedPetWithFish,
   MAX_PET_CAPACITY,
   releasePet,
+  renamePet,
   setActivePet,
   togglePetLock,
   upgradePetCapacity,
   usePetFoodItem
 } from '../game/pet.js';
 import { formatCoins } from '../ui/embeds.js';
+import { ASSET_NAMES, getAssetFiles, getHuntResultGifName } from '../ui/assets.js';
 import { buildArenaBattleEmbed, buildArenaInviteEmbed, buildHuntResultEmbed, buildHuntSessionEmbed } from '../ui/petEmbeds.js';
 import { buildArenaBattleComponents, buildArenaInviteComponents, buildHuntResultComponents, buildHuntSessionComponents } from '../ui/petComponents.js';
 import { toUpdatePayload } from './views.js';
 import {
-  attachMatchTimeoutHandler,
   buildArenaPveView,
   buildHuntPrepView,
   buildPetCraftView,
   buildPetFeedView,
   buildPetHubView,
   buildPetTeamView,
+  createArenaTimeoutHandler,
   executeHuntStartFlow,
   executePveStartFlow
 } from './petViews.js';
@@ -36,35 +38,80 @@ function getItemMeta(id) {
   return ITEM_MAP[id] || PET_ITEM_MAP[id] || { name: id, emoji: '📦' };
 }
 
+async function updatePetInPlace(interaction, view) {
+  const payload = toUpdatePayload(view);
+  if (payload.files.length > 0 && typeof interaction.deferUpdate === 'function' && typeof interaction.editReply === 'function') {
+    await interaction.deferUpdate();
+    return interaction.editReply(payload);
+  }
+  return interaction.update(payload);
+}
+
 async function handlePet({ ctx, interaction, action, parts, userId, username }) {
   if (action === 'home') {
-    return interaction.update(toUpdatePayload(buildPetHubView(ctx, userId, username)));
+    return updatePetInPlace(interaction, buildPetHubView(ctx, userId, username));
   }
   if (action === 'team') {
     const petId = Number(parts[2]) || 0;
-    return interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    return updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
   }
   if (action === 'pick') {
     const petId = Number(interaction.values[0]) || 0;
-    return interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    return updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
+  }
+  if (action === 'rename') {
+    const petId = Number(parts[2]) || 0;
+    const modal = new ModalBuilder()
+      .setCustomId(`pet:renamesubmit:${petId}:${userId}`)
+      .setTitle('Đổi Tên Thủy Thú')
+      .addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder()
+            .setCustomId('nickname')
+            .setLabel('Tên mới (tối đa 24 ký tự)')
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(1)
+            .setMaxLength(24)
+            .setRequired(true)
+        )
+      );
+    return interaction.showModal(modal);
+  }
+  if (action === 'renamesubmit') {
+    const petId = Number(parts[2]) || 0;
+    const nickname = interaction.fields.getTextInputValue('nickname');
+    const res = renamePet({ db: ctx.db, repo: ctx.repo, userId, petId, nickname });
+    const view = buildPetTeamView(ctx, userId, username, petId);
+    if (typeof interaction.update === 'function') {
+      await updatePetInPlace(interaction, view);
+      return interaction.followUp({
+        content: res.ok ? `✏️ Đã đổi tên Pet #${petId} thành **${res.nickname}**!` : '⚠️ Tên không hợp lệ.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+    return interaction.reply({
+      content: res.ok ? `✏️ Đã đổi tên Pet #${petId} thành **${res.nickname}**!` : '⚠️ Tên không hợp lệ.',
+      ...toUpdatePayload(view),
+      flags: MessageFlags.Ephemeral
+    });
   }
   if (action === 'activate') {
     const petId = Number(parts[2]) || 0;
     setActivePet({ db: ctx.db, repo: ctx.repo, userId, petId });
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
     return interaction.followUp({ content: `⭐ Đã chọn Pet **#${petId}** làm đồng hành xuất chiến!`, flags: MessageFlags.Ephemeral });
   }
   if (action === 'lock') {
     const petId = Number(parts[2]) || 0;
     const res = togglePetLock({ db: ctx.db, repo: ctx.repo, userId, petId });
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
     return interaction.followUp({ content: res.locked ? `🔒 Đã khóa Pet #${petId}.` : `🔓 Đã mở khóa Pet #${petId}.`, flags: MessageFlags.Ephemeral });
   }
   if (action === 'gearpick') {
     const petId = Number(parts[2]) || 0;
     const itemId = interaction.values[0];
     const res = equipPetGear({ db: ctx.db, repo: ctx.repo, userId, petId, itemId });
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
     const msg = res.ok
       ? (res.item ? `🧰 Đã gắn **${res.item.emoji} ${res.item.name}** cho Pet #${petId}!` : '🚫 Đã tháo trang bị!')
       : res.reason === 'all_equipped'
@@ -76,7 +123,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
     const petId = Number(parts[2]) || 0;
     const res = evolvePet({ db: ctx.db, repo: ctx.repo, userId, petId });
     if (res.ok) evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
     const msg = res.ok
       ? `🌟 Tiến hóa thành công lên **${'★'.repeat(res.newStars)}** (-${formatCoins(res.cost)} xu, -${res.stonesUsed} 💎)!`
       : res.reason === 'level_too_low'
@@ -91,7 +138,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
   if (action === 'release') {
     const petId = Number(parts[2]) || 0;
     const res = releasePet({ db: ctx.db, repo: ctx.repo, userId, petId });
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, 0)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, 0));
     const msg = res.ok
       ? `🕊️ Đã phóng thích Pet #${petId}, thu về **+${res.shardsGained} ✨ Mảnh Linh Thú**!`
       : res.reason === 'active_pet'
@@ -103,7 +150,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
   }
   if (action === 'capacity') {
     const up = upgradePetCapacity({ db: ctx.db, repo: ctx.repo, userId });
-    await interaction.update(toUpdatePayload(buildPetTeamView(ctx, userId, username, 0)));
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, 0));
     const msg = up.ok
       ? `✅ Đã mở rộng Kho Pet lên **${up.newCapacity} ô** (-${formatCoins(up.cost)} xu)!`
       : up.reason === 'max_reached'
@@ -113,13 +160,13 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
   }
   if (action === 'feedview') {
     const petId = Number(parts[2]) || 0;
-    return interaction.update(toUpdatePayload(buildPetFeedView(ctx, userId, username, petId)));
+    return updatePetInPlace(interaction, buildPetFeedView(ctx, userId, username, petId));
   }
   if (action === 'feedfish') {
     const petId = Number(parts[2]) || 0;
     const fishRowId = Number(interaction.values[0]);
     const res = feedPetWithFish({ db: ctx.db, repo: ctx.repo, userId, petId, fishRowIds: [fishRowId] });
-    await interaction.update(toUpdatePayload(buildPetFeedView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetFeedView(ctx, userId, username, petId));
     const msg = res.ok
       ? `🐟 Đã cho ăn! **+${res.expGained} EXP**, **+${res.staminaGained} Thể lực**${res.leveledUp ? ` 🎉 **Lên cấp ${res.newLevel}!**` : ''}`
       : '⚠️ Cá này không hợp lệ hoặc đang được bảo vệ.';
@@ -132,7 +179,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
       .map((f) => f.id);
     const targets = cheap.length > 0 ? cheap : ctx.repo.listUnlockedSellableFish(userId, 5).map((f) => f.id);
     const res = feedPetWithFish({ db: ctx.db, repo: ctx.repo, userId, petId, fishRowIds: targets });
-    await interaction.update(toUpdatePayload(buildPetFeedView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetFeedView(ctx, userId, username, petId));
     const msg = res.ok
       ? `🐟 Đã cho ăn nhanh **${res.fedCount} con cá**! **+${res.expGained} EXP**, **+${res.staminaGained} Thể lực**${res.leveledUp ? ` 🎉 **Lên cấp ${res.newLevel}!**` : ''}`
       : '🐟 Không còn cá chưa khóa để cho ăn.';
@@ -142,7 +189,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
     const petId = Number(parts[2]) || 0;
     const itemId = parts[3];
     const res = usePetFoodItem({ db: ctx.db, repo: ctx.repo, userId, petId, itemId });
-    await interaction.update(toUpdatePayload(buildPetFeedView(ctx, userId, username, petId)));
+    await updatePetInPlace(interaction, buildPetFeedView(ctx, userId, username, petId));
     const msg = !res.ok
       ? '⚠️ Bạn không đủ vật phẩm này!'
       : itemId === 'iv_tonic'
@@ -151,15 +198,15 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
     return interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral });
   }
   if (action === 'craftview') {
-    return interaction.update(toUpdatePayload(buildPetCraftView(ctx, userId, username, parts[2] || 'trap')));
+    return updatePetInPlace(interaction, buildPetCraftView(ctx, userId, username, parts[2] || 'trap'));
   }
   if (action === 'craftcat') {
-    return interaction.update(toUpdatePayload(buildPetCraftView(ctx, userId, username, interaction.values[0])));
+    return updatePetInPlace(interaction, buildPetCraftView(ctx, userId, username, interaction.values[0]));
   }
   if (action === 'craftmake') {
     const category = parts[2] || 'trap';
     const res = craftPetRecipe({ db: ctx.db, repo: ctx.repo, userId, recipeId: interaction.values[0] });
-    await interaction.update(toUpdatePayload(buildPetCraftView(ctx, userId, username, category)));
+    await updatePetInPlace(interaction, buildPetCraftView(ctx, userId, username, category));
     const msg = res.ok
       ? `🛠️ Chế tạo thành công **${res.recipe.emoji} ${res.recipe.name}**!`
       : res.reason === 'insufficient_coins'
@@ -170,7 +217,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
   if (action === 'shopbuy') {
     const category = parts[2] || 'trap';
     const res = buyPetShopItem({ db: ctx.db, repo: ctx.repo, userId, itemId: interaction.values[0], quantity: 1 });
-    await interaction.update(toUpdatePayload(buildPetCraftView(ctx, userId, username, category)));
+    await updatePetInPlace(interaction, buildPetCraftView(ctx, userId, username, category));
     const msg = res.ok
       ? `✅ Đã mua **${res.item.emoji} ${res.item.name} x${res.quantity}** (-${formatCoins(res.totalCost)} xu)!`
       : `💸 Cần **${formatCoins(res.needed)} xu** để mua.`;
@@ -182,15 +229,15 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
   if (action === 'prep') {
     const zArg = parts[2] === 'current' ? null : parts[2];
     const trapId = parts[3] || 'trap_rope';
-    return interaction.update(toUpdatePayload(buildHuntPrepView(ctx, userId, username, { zoneId: zArg, trapId, guildId })));
+    return updatePetInPlace(interaction, buildHuntPrepView(ctx, userId, username, { zoneId: zArg, trapId, guildId }));
   }
   if (action === 'zone') {
     const trapId = parts[2] || 'trap_rope';
-    return interaction.update(toUpdatePayload(buildHuntPrepView(ctx, userId, username, { zoneId: interaction.values[0], trapId, guildId })));
+    return updatePetInPlace(interaction, buildHuntPrepView(ctx, userId, username, { zoneId: interaction.values[0], trapId, guildId }));
   }
   if (action === 'trap') {
     const zoneId = parts[2] || null;
-    return interaction.update(toUpdatePayload(buildHuntPrepView(ctx, userId, username, { zoneId, trapId: interaction.values[0], guildId })));
+    return updatePetInPlace(interaction, buildHuntPrepView(ctx, userId, username, { zoneId, trapId: interaction.values[0], guildId }));
   }
   if (action === 'start') {
     const zoneId = parts[2];
@@ -207,7 +254,7 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
         if (payload.flags === MessageFlags.Ephemeral) {
           return interaction.reply(payload);
         }
-        const msg = await interaction.update(payload);
+        const msg = await updatePetInPlace(interaction, payload);
         return msg || interaction.message;
       }
     });
@@ -219,17 +266,19 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
       return interaction.reply({ content: '⏱️ Chuyến đi săn này đã kết thúc rồi.', flags: MessageFlags.Ephemeral });
     }
     if (res.status === 'continue') {
-      return interaction.update(toUpdatePayload({
+      return updatePetInPlace(interaction, {
         embeds: [buildHuntSessionEmbed({ username, session: res.session })],
-        components: buildHuntSessionComponents(userId)
-      }));
+        components: buildHuntSessionComponents(userId),
+        files: getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)
+      });
     }
     advanceQuests(ctx.db, userId, { type: 'hunt', amount: 1 }, new Date(), ctx.repo);
     evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-    return interaction.update(toUpdatePayload({
+    return updatePetInPlace(interaction, {
       embeds: [buildHuntResultEmbed({ username, result: res.result })],
-      components: buildHuntResultComponents(userId)
-    }));
+      components: buildHuntResultComponents(userId),
+      files: getAssetFiles(getHuntResultGifName(res.result))
+    });
   }
 }
 
@@ -263,7 +312,12 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
     if (userId !== invite.opponentId) {
       return interaction.reply({ content: '⛔ Chỉ người được thách đấu mới có thể bấm nút này!', flags: MessageFlags.Ephemeral });
     }
-    const res = ctx.arenaManager.respondPvpInvite({ inviteId, userId, accept: action === 'accept' });
+    const res = ctx.arenaManager.respondPvpInvite({
+      inviteId,
+      userId,
+      accept: action === 'accept',
+      onTurnTimeout: createArenaTimeoutHandler(ctx)
+    });
     if (!res.ok) {
       return interaction.reply({ content: '⚠️ Không thể bắt đầu trận đấu (kiểm tra lại Thể lực Pet hoặc số dư xu).', flags: MessageFlags.Ephemeral });
     }
@@ -274,11 +328,16 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
         components: buildArenaInviteComponents(inviteId, true)
       });
     }
-    attachMatchTimeoutHandler(ctx, res.match);
-    const updated = await interaction.update(toUpdatePayload({
-      embeds: [buildArenaBattleEmbed({ match: res.match })],
-      components: buildArenaBattleComponents(res.match)
-    }));
+    let updated;
+    try {
+      updated = await interaction.update(toUpdatePayload({
+        embeds: [buildArenaBattleEmbed({ match: res.match })],
+        components: buildArenaBattleComponents(res.match)
+      }));
+    } catch (err) {
+      ctx.arenaManager.cancelMatch(res.match.id);
+      throw err;
+    }
     res.match.messageRef = updated || interaction.message;
     return updated;
   }
@@ -307,11 +366,12 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
     }
 
     if (res.status === 'finished' && res.settlement) {
-      if (res.settlement.winnerId && !res.settlement.isDraw) {
+      const winnerIsHuman = res.settlement.winnerId && !res.settlement.isDraw && (!res.settlement.isPve || res.settlement.winnerId === res.match.p1.userId);
+      if (winnerIsHuman) {
         advanceQuests(ctx.db, res.settlement.winnerId, { type: 'arena_win', amount: 1 }, new Date(), ctx.repo);
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.winnerId);
       }
-      if (res.settlement.loserId) {
+      if (res.settlement.loserId && !res.settlement.isPve) {
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
       return interaction.update(toUpdatePayload({

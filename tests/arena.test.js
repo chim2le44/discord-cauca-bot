@@ -131,6 +131,18 @@ test('PvP daily reward cap, double-timeout forfeit, and PvE 3 tiers work cleanly
   assert.equal(t2.status, 'finished');
   assert.equal(t2.settlement.forfeitByTimeout, 'u2');
   assert.equal(t2.settlement.winnerBonusCoins, 0); // capped at PVP_DAILY_REWARD_CAP
+  assert.ok(t2.match.lastLog.some((line) => line.includes('quá giờ 2 hiệp')));
+
+  // Attacker killed by Guard reflect must not revive via heal_max_hp / lifesteal
+  const invHeal = arena.createPvpInvite({ challengerId: 'u1', opponentId: 'u2', bet: 0, channelId: 'ch1', nowMs: now + 53_000 });
+  const mHeal = arena.respondPvpInvite({ inviteId: invHeal.invite.id, userId: 'u2', accept: true, nowMs: now + 53_010 }).match;
+  mHeal.p1.hp = 5;
+  mHeal.p1.rage = 60; // pet_dragon_tide has heal_max_hp
+  mHeal.p2.atk = 200;
+  arena.submitAction({ matchId: mHeal.id, userId: 'u1', action: 'skill', nowMs: now + 53_100 });
+  const koReflect = arena.submitAction({ matchId: mHeal.id, userId: 'u2', action: 'guard', nowMs: now + 53_200, rng: () => 0.5 });
+  assert.equal(koReflect.status, 'finished');
+  assert.equal(mHeal.p1.hp, 0);
 
   // PvE match
   const pveStart = arena.startPveMatch({ userId: 'u1', tier: 'novice', channelId: 'ch1', nowMs: now + 60_000, rng: () => 0.1 });

@@ -71,8 +71,10 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
   const stats = { elo: 1150, pvp_wins: 4, pvp_losses: 1, pve_wins: 3, daily_hunts: 2, daily_pve_rewards: 2, daily_pvp_rewards: 1 };
   const bonuses = { luckBonus: 18, giantBonus: 0.02, cooldownReductionMs: 0, sellBonus: 0.05, aquariumBonus: 0.06, afkSpeedBonusMs: 0, chestBonus: 0 };
 
+  const hubEmbed = buildPetHubEmbed({ username: 'Minh', user, activePet: samplePet, stats, bonuses, petCount: 1 });
+  assert.ok(hubEmbed.data.thumbnail.url.includes('pet_dragon_tide.png'));
   assertValidDiscordMessage(
-    buildPetHubEmbed({ username: 'Minh', user, activePet: samplePet, stats, bonuses, petCount: 1 }),
+    hubEmbed,
     buildPetHubComponents('u1', true)
   );
   assertValidDiscordMessage(
@@ -87,8 +89,10 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
     buildPetCraftEmbed({ username: 'Minh', user, itemMap: new Map(), category: 'trap' }),
     buildPetCraftComponents('u1', 'trap')
   );
+  const huntPrepEmbed = buildHuntPrepEmbed({ username: 'Minh', user, zone: ZONE_MAP.ao_lang, weather: { name: 'Nắng Đẹp', emoji: '☀️' }, stats, fishList: [{ id: 10, fish_id: 'ca_ro', rarity: 'common', weight: 0.4, price: 30 }], itemMap: new Map([['trap_rope', 2]]) });
+  assert.ok(huntPrepEmbed.data.image.url.includes('kafka_hunt_prep.gif'));
   assertValidDiscordMessage(
-    buildHuntPrepEmbed({ username: 'Minh', user, zone: ZONE_MAP.ao_lang, weather: { name: 'Nắng Đẹp', emoji: '☀️' }, stats, fishList: [{ id: 10, fish_id: 'ca_ro', rarity: 'common', weight: 0.4, price: 30 }], itemMap: new Map([['trap_rope', 2]]) }),
+    huntPrepEmbed,
     buildHuntPrepComponents('u1', ['ao_lang'], 'ao_lang', [{ id: 10, fish_id: 'ca_ro', rarity: 'common', weight: 0.4, price: 30 }], new Map([['trap_rope', 2]]), 'trap_rope')
   );
 
@@ -102,11 +106,20 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
     catchChance: 0.55,
     stepPrompts: ['Bước 1']
   };
-  assertValidDiscordMessage(buildHuntSessionEmbed({ username: 'Minh', session }), buildHuntSessionComponents('u1'));
-  assertValidDiscordMessage(
-    buildHuntResultEmbed({ username: 'Minh', result: { caught: true, convertedToShards: false, species: PET_MAP.pet_turtle_moss, pet: samplePet, fangCount: 1, shardCount: 2, bonusDrops: [] } }),
-    buildHuntResultComponents('u1')
-  );
+  const huntSessionEmbed = buildHuntSessionEmbed({ username: 'Minh', session });
+  assert.ok(huntSessionEmbed.data.image.url.includes('kafka_hunt_encounter.gif'));
+  assert.ok(huntSessionEmbed.data.thumbnail.url.includes('pet_turtle_moss.png'));
+  assertValidDiscordMessage(huntSessionEmbed, buildHuntSessionComponents('u1'));
+
+  const huntCatchEmbed = buildHuntResultEmbed({ username: 'Minh', result: { caught: true, convertedToShards: false, species: PET_MAP.pet_turtle_moss, pet: samplePet, fangCount: 1, shardCount: 2, bonusDrops: [] } });
+  assert.ok(huntCatchEmbed.data.image.url.includes('kafka_hunt_catch.gif'));
+  assert.ok(huntCatchEmbed.data.thumbnail.url.includes('pet_turtle_moss.png'));
+  assertValidDiscordMessage(huntCatchEmbed, buildHuntResultComponents('u1'));
+
+  const huntEscapeEmbed = buildHuntResultEmbed({ username: 'Minh', result: { caught: false, species: PET_MAP.pet_turtle_moss, catchChance: 0.4, consolationFang: 1 } });
+  assert.ok(huntEscapeEmbed.data.image.url.includes('kafka_hunt_escape.gif'));
+  const huntMythicEmbed = buildHuntResultEmbed({ username: 'Minh', result: { caught: true, convertedToShards: false, species: PET_MAP.pet_dragon_tide, pet: samplePet, fangCount: 2, shardCount: 3, bonusDrops: [] } });
+  assert.ok(huntMythicEmbed.data.image.url.includes('kafka_hunt_rare.gif'));
   assertValidDiscordMessage(buildArenaPveSelectEmbed({ username: 'Minh', activePet: samplePet, stats }), buildArenaPveSelectComponents('u1'));
 
   const invite = { id: 'inv_1', challengerId: 'u1', challengerName: 'Minh', opponentId: 'u2', opponentName: 'Lan', bet: 1000, challengerStats: { species: PET_MAP.pet_turtle_moss, power: 500 }, opponentStats: { species: PET_MAP.pet_crab_ember, power: 480 } };

@@ -81,7 +81,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
     if (choice === 'dex') return updateInPlace(interaction, buildDexView(ctx, userId, username));
     if (choice === 'title') return updateInPlace(interaction, buildTitleView(ctx, userId));
     if (choice === 'top') return updateInPlace(interaction, buildLeaderboardView(ctx, userId, 'coins'));
-    if (choice === 'pet') return updateInPlace(interaction, toUpdatePayload(buildPetHubView(ctx, userId, username)));
+    if (choice === 'pet') return updateInPlace(interaction, buildPetHubView(ctx, userId, username));
   }
 }
 

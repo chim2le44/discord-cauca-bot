@@ -145,6 +145,12 @@ export function createRepositories(db) {
     ORDER BY price ASC, id ASC
     LIMIT ?
   `);
+  const listUnlockedPriciestFishStmt = db.prepare(`
+    SELECT * FROM inventory_fish
+    WHERE user_id = ? AND locked = 0 AND in_aquarium = 0
+    ORDER BY price DESC, id DESC
+    LIMIT ?
+  `);
   const deleteFishByIdStmt = db.prepare('DELETE FROM inventory_fish WHERE user_id = ? AND id = ? AND locked = 0 AND in_aquarium = 0');
 
   function getUser(userId) {
@@ -414,6 +420,10 @@ export function createRepositories(db) {
     return listUnlockedSellableFishStmt.all(userId, limit);
   }
 
+  function listUnlockedPriciestFish(userId, limit = 15) {
+    return listUnlockedPriciestFishStmt.all(userId, limit);
+  }
+
   function deleteFishById(userId, fishRowId) {
     const res = deleteFishByIdStmt.run(userId, fishRowId);
     return res.changes > 0;
@@ -464,6 +474,7 @@ export function createRepositories(db) {
     getOrCreateArenaStats,
     updateArenaStats,
     listUnlockedSellableFish,
+    listUnlockedPriciestFish,
     deleteFishById
   };
 }
