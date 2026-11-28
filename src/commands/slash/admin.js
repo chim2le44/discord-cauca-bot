@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { AttachmentBuilder, ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { BOSSES } from '../../data/bosses.js';
@@ -11,6 +12,7 @@ import { buildBossComponents } from '../../ui/components.js';
 import { buildBossEmbed, buildStatusEmbed, formatCoins } from '../../ui/embeds.js';
 
 const MAX_DISCORD_UPLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);
+const gzipAsync = promisify(zlib.gzip);
 
 export function handleAdminReward({ db, repo, adminId, targetUserId, amount, reason = 'Sự kiện server' }) {
   return runInTransaction(db, () => {
@@ -232,7 +234,7 @@ export async function execute(ctx, interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const filePath = await backupDatabase(db, ctx.backupDir || 'data/backups');
     repo.logAdminAction({ adminId: interaction.user.id, action: 'manual_backup', detail: filePath });
-    const gzBuffer = zlib.gzipSync(fs.readFileSync(filePath));
+    const gzBuffer = await gzipAsync(await fs.promises.readFile(filePath));
     if (gzBuffer.length > MAX_DISCORD_UPLOAD_BYTES) {
       const sizeMb = (gzBuffer.length / (1024 * 1024)).toFixed(2);
       return interaction.editReply({

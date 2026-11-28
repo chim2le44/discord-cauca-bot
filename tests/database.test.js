@@ -32,6 +32,7 @@ test('initDatabase creates all 10 tables with WAL and foreign keys enabled', () 
   }
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
   assert.equal(db.prepare('PRAGMA synchronous').get().synchronous, 1);
+  assert.equal(db.prepare('PRAGMA journal_size_limit').get().journal_size_limit, 8388608);
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
   assert.equal(fs.existsSync(path.resolve('index.js')), true);
   db.close();

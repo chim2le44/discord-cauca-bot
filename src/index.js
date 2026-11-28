@@ -40,7 +40,13 @@ function main() {
       GuildScheduledEventManager: 0,
       StageInstanceManager: 0,
       PresenceManager: 0,
-      VoiceStateManager: 0
+      VoiceStateManager: 0,
+      ThreadManager: 0,
+      UserManager: 200,
+      GuildMemberManager: {
+        maxSize: 200,
+        keepOverLimit: (member) => member.id === member.client.user?.id
+      }
     })
   });
 
@@ -210,12 +216,15 @@ function main() {
   });
 
   let shuttingDown = false;
-  const shutdown = (exitCode = 0) => {
+  const shutdown = async (exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log('🛑 Đang tắt bot an toàn...');
     schedulers.stop();
-    client.destroy();
+    await Promise.race([
+      Promise.resolve(client.destroy()).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000))
+    ]);
     try {
       db.close();
     } catch {

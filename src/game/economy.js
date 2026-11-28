@@ -25,15 +25,15 @@ export function getSellEstimate({ db, repo, userId, scope = 'all', guildId = '',
   if (scope !== 'all' && !RARITY_KEYS.includes(scope)) {
     return { count: 0, baseTotal: 0, estimatedCoins: 0, multiplier: 1 };
   }
-  const rows = scope === 'all'
-    ? db.prepare('SELECT price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').all(userId)
-    : db.prepare('SELECT price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').all(userId, scope);
+  const stats = scope === 'all'
+    ? db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').get(userId)
+    : db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').get(userId, scope);
 
   const weatherState = getWeatherState(repo, nowMs, guildId);
   const multiplier = Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0)).toFixed(2));
-  const baseTotal = rows.reduce((sum, r) => sum + r.price, 0);
+  const baseTotal = stats?.total || 0;
   return {
-    count: rows.length,
+    count: stats?.cnt || 0,
     baseTotal,
     estimatedCoins: Math.round(baseTotal * multiplier),
     multiplier

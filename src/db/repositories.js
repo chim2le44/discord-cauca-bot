@@ -101,6 +101,10 @@ export function createRepositories(db) {
     UPDATE user_afk SET channel_id = '', message_id = ''
     WHERE user_id = ? AND message_id = ?
   `);
+  const touchAfkMessageIfMatchStmt = db.prepare(`
+    UPDATE user_afk SET last_update_at = ?
+    WHERE user_id = ? AND message_id = ?
+  `);
   const clearAfkMessageStmt = db.prepare("UPDATE user_afk SET channel_id = '', message_id = '' WHERE user_id = ?");
 
   function getUser(userId) {
@@ -296,6 +300,12 @@ export function createRepositories(db) {
     return res.changes > 0;
   }
 
+  function touchAfkMessageIfMatch(userId, messageId, lastUpdateAt = Date.now()) {
+    if (!messageId) return false;
+    const res = touchAfkMessageIfMatchStmt.run(lastUpdateAt, userId, messageId);
+    return res.changes > 0;
+  }
+
   function clearAfkMessage(userId) {
     const res = clearAfkMessageStmt.run(userId);
     return res.changes > 0;
@@ -334,6 +344,7 @@ export function createRepositories(db) {
     listActiveAfkPanels,
     setAfkMessage,
     clearAfkMessageIfMatch,
+    touchAfkMessageIfMatch,
     clearAfkMessage
   };
 }

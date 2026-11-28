@@ -98,14 +98,9 @@ export function startSchedulers({
           try {
             const res = await onAfkPanelRefresh({ session, nowMs, isCapped });
             if (res === false) {
-              repo.clearAfkMessage?.(session.user_id);
+              repo.clearAfkMessageIfMatch?.(session.user_id, session.message_id);
             } else if (res !== null) {
-              repo.setAfkMessage?.(session.user_id, {
-                channelId: session.channel_id,
-                messageId: session.message_id,
-                displayName: session.display_name,
-                lastUpdateAt: nowMs
-              });
+              repo.touchAfkMessageIfMatch?.(session.user_id, session.message_id, nowMs);
             }
           } catch (err) {
             console.error('[Scheduler AFK Refresh Error]', session.user_id, err);
@@ -119,6 +114,11 @@ export function startSchedulers({
       const lastBackupDate = repo.getServerState('last_backup_date', '');
       if (vnHour >= 4 && lastBackupDate !== todayVn) {
         await backupDatabase(db, backupDir, nowDate);
+        try {
+          db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+        } catch {
+          // ignore checkpoint errors on in-memory DBs
+        }
         pruneOldBackups(backupDir, 7, nowDate);
         pruneOldQuests(db, 30, nowDate);
         repo.setServerState('last_backup_date', todayVn);

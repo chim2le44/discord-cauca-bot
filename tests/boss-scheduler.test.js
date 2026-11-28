@@ -161,3 +161,44 @@ test('scheduler refreshes tracked AFK panels every 10m, once at 8h cap, and clea
   sched.stop();
   db.close();
 });
+
+test('scheduler does not overwrite or clear newer AFK message if user navigates mid-refresh', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const mgr = createBossManager({ db, repo });
+  const t0 = 1_700_000_000_000;
+
+  startAfk({ db, repo, userId: 'u_nav', guildId: 'g1', nowMs: t0 });
+  repo.setAfkMessage('u_nav', { channelId: 'ch1', messageId: 'm_old', displayName: 'Minh', lastUpdateAt: t0 });
+
+  startAfk({ db, repo, userId: 'u_reopen', guildId: 'g1', nowMs: t0 });
+  repo.setAfkMessage('u_reopen', { channelId: 'ch1', messageId: 'm_old2', displayName: 'Lan', lastUpdateAt: t0 });
+
+  const sched = startSchedulers({
+    client: { isReady: () => true },
+    db,
+    repo,
+    bossManager: mgr,
+    onAfkPanelRefresh: async ({ session }) => {
+      if (session.user_id === 'u_nav') {
+        repo.clearAfkMessageIfMatch('u_nav', 'm_old');
+        return true;
+      }
+      if (session.user_id === 'u_reopen') {
+        repo.setAfkMessage('u_reopen', { channelId: 'ch2', messageId: 'm_new', displayName: 'Lan', lastUpdateAt: t0 + 1000 });
+        return false;
+      }
+      return true;
+    },
+    autoStartTimers: false
+  });
+
+  await sched.tickOnce(t0 + AFK_REFRESH_INTERVAL_MS);
+
+  assert.equal(repo.getAfkSession('u_nav').message_id, '');
+  assert.equal(repo.getAfkSession('u_reopen').message_id, 'm_new');
+  assert.equal(repo.getAfkSession('u_reopen').channel_id, 'ch2');
+
+  sched.stop();
+  db.close();
+});
