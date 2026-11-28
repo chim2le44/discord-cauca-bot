@@ -1,4 +1,4 @@
-import { runInTransaction } from './database.js';
+import { getVnDateString, runInTransaction } from './database.js';
 
 export function guildStateKey(guildId, key) {
   return guildId ? `guild:${guildId}:${key}` : key;
@@ -9,7 +9,21 @@ const ALLOWED_USER_FIELDS = new Set([
   'equipped_rod', 'equipped_line', 'equipped_hook', 'equipped_bait',
   'bag_capacity', 'aquarium_capacity', 'aquarium_last_claim_at', 'aquarium_banked_coins',
   'daily_streak', 'last_daily_date', 'active_title',
-  'total_caught', 'total_earned', 'heaviest_catch_kg', 'heaviest_catch_fish_id', 'boss_kills'
+  'total_caught', 'total_earned', 'heaviest_catch_kg', 'heaviest_catch_fish_id', 'boss_kills',
+  'active_pet_id', 'pet_capacity'
+]);
+
+const ALLOWED_PET_FIELDS = new Set([
+  'nickname', 'level', 'xp', 'stars',
+  'iv_hp', 'iv_atk', 'iv_def', 'iv_spd',
+  'stamina', 'stamina_updated_at', 'locked',
+  'equip_collar', 'equip_armor', 'equip_crest'
+]);
+
+const ALLOWED_ARENA_FIELDS = new Set([
+  'elo', 'pvp_wins', 'pvp_losses', 'pve_wins',
+  'win_streak', 'best_streak', 'daily_date',
+  'daily_pvp_rewards', 'daily_pve_rewards', 'daily_hunts'
 ]);
 
 /**
@@ -106,6 +120,32 @@ export function createRepositories(db) {
     WHERE user_id = ? AND message_id = ?
   `);
   const clearAfkMessageStmt = db.prepare("UPDATE user_afk SET channel_id = '', message_id = '' WHERE user_id = ?");
+  const getPetByIdStmt = db.prepare('SELECT * FROM user_pets WHERE user_id = ? AND id = ?');
+  const listUserPetsStmt = db.prepare('SELECT * FROM user_pets WHERE user_id = ? ORDER BY id DESC');
+  const countUserPetsStmt = db.prepare('SELECT COUNT(*) AS cnt FROM user_pets WHERE user_id = ?');
+  const countPetsEquippingStmt = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM user_pets
+    WHERE user_id = ? AND id != ? AND (equip_collar = ? OR equip_armor = ? OR equip_crest = ?)
+  `);
+  const addPetStmt = db.prepare(`
+    INSERT INTO user_pets (user_id, species_id, level, xp, stars, iv_hp, iv_atk, iv_def, iv_spd, stamina, stamina_updated_at, caught_at)
+    VALUES (?, ?, 1, 0, 1, ?, ?, ?, ?, 100, ?, ?)
+  `);
+  const deletePetStmt = db.prepare('DELETE FROM user_pets WHERE user_id = ? AND id = ?');
+  const getArenaStatsStmt = db.prepare('SELECT * FROM arena_stats WHERE user_id = ?');
+  const insertArenaStatsStmt = db.prepare('INSERT OR IGNORE INTO arena_stats (user_id, daily_date) VALUES (?, ?)');
+  const resetArenaDailyStmt = db.prepare(`
+    UPDATE arena_stats
+    SET daily_date = ?, daily_pvp_rewards = 0, daily_pve_rewards = 0, daily_hunts = 0
+    WHERE user_id = ?
+  `);
+  const listUnlockedSellableFishStmt = db.prepare(`
+    SELECT * FROM inventory_fish
+    WHERE user_id = ? AND locked = 0 AND in_aquarium = 0
+    ORDER BY price ASC, id ASC
+    LIMIT ?
+  `);
+  const deleteFishByIdStmt = db.prepare('DELETE FROM inventory_fish WHERE user_id = ? AND id = ? AND locked = 0 AND in_aquarium = 0');
 
   function getUser(userId) {
     return getUserStmt.get(userId) || null;
@@ -311,6 +351,74 @@ export function createRepositories(db) {
     return res.changes > 0;
   }
 
+  function getPetById(userId, petId) {
+    if (!petId) return null;
+    return getPetByIdStmt.get(userId, petId) || null;
+  }
+
+  function listUserPets(userId) {
+    return listUserPetsStmt.all(userId);
+  }
+
+  function countUserPets(userId) {
+    return countUserPetsStmt.get(userId).cnt;
+  }
+
+  function countPetsEquipping(userId, itemId, excludePetId = 0) {
+    if (!itemId) return 0;
+    return countPetsEquippingStmt.get(userId, excludePetId || 0, itemId, itemId, itemId).cnt;
+  }
+
+  function addPet(userId, { speciesId, ivHp = 0, ivAtk = 0, ivDef = 0, ivSpd = 0, caughtAt = Date.now() }) {
+    const res = addPetStmt.run(userId, speciesId, ivHp, ivAtk, ivDef, ivSpd, caughtAt, caughtAt);
+    return Number(res.lastInsertRowid);
+  }
+
+  function updatePet(userId, petId, patch) {
+    const entries = Object.entries(patch).filter(([key]) => ALLOWED_PET_FIELDS.has(key));
+    if (entries.length === 0) return getPetById(userId, petId);
+    const sets = entries.map(([key]) => `${key} = ?`).join(', ');
+    const values = entries.map(([, val]) => val);
+    db.prepare(`UPDATE user_pets SET ${sets} WHERE user_id = ? AND id = ?`).run(...values, userId, petId);
+    return getPetById(userId, petId);
+  }
+
+  function deletePet(userId, petId) {
+    const res = deletePetStmt.run(userId, petId);
+    return res.changes > 0;
+  }
+
+  function getOrCreateArenaStats(userId, now = new Date()) {
+    const todayVn = getVnDateString(now);
+    getOrCreateUser(userId, now.getTime());
+    insertArenaStatsStmt.run(userId, todayVn);
+    const row = getArenaStatsStmt.get(userId);
+    if (row && row.daily_date !== todayVn) {
+      resetArenaDailyStmt.run(todayVn, userId);
+      return getArenaStatsStmt.get(userId);
+    }
+    return row;
+  }
+
+  function updateArenaStats(userId, patch, now = new Date()) {
+    getOrCreateArenaStats(userId, now);
+    const entries = Object.entries(patch).filter(([key]) => ALLOWED_ARENA_FIELDS.has(key));
+    if (entries.length === 0) return getArenaStatsStmt.get(userId);
+    const sets = entries.map(([key]) => `${key} = ?`).join(', ');
+    const values = entries.map(([, val]) => val);
+    db.prepare(`UPDATE arena_stats SET ${sets} WHERE user_id = ?`).run(...values, userId);
+    return getArenaStatsStmt.get(userId);
+  }
+
+  function listUnlockedSellableFish(userId, limit = 50) {
+    return listUnlockedSellableFishStmt.all(userId, limit);
+  }
+
+  function deleteFishById(userId, fishRowId) {
+    const res = deleteFishByIdStmt.run(userId, fishRowId);
+    return res.changes > 0;
+  }
+
   return {
     getUser,
     getOrCreateUser,
@@ -345,6 +453,17 @@ export function createRepositories(db) {
     setAfkMessage,
     clearAfkMessageIfMatch,
     touchAfkMessageIfMatch,
-    clearAfkMessage
+    clearAfkMessage,
+    getPetById,
+    listUserPets,
+    countUserPets,
+    countPetsEquipping,
+    addPet,
+    updatePet,
+    deletePet,
+    getOrCreateArenaStats,
+    updateArenaStats,
+    listUnlockedSellableFish,
+    deleteFishById
   };
 }

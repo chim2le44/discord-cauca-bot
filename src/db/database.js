@@ -126,6 +126,43 @@ CREATE TABLE IF NOT EXISTS user_afk (
   display_name TEXT NOT NULL DEFAULT '',
   last_update_at INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS user_pets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  species_id TEXT NOT NULL,
+  nickname TEXT NOT NULL DEFAULT '',
+  level INTEGER NOT NULL DEFAULT 1,
+  xp INTEGER NOT NULL DEFAULT 0,
+  stars INTEGER NOT NULL DEFAULT 1,
+  iv_hp INTEGER NOT NULL DEFAULT 0,
+  iv_atk INTEGER NOT NULL DEFAULT 0,
+  iv_def INTEGER NOT NULL DEFAULT 0,
+  iv_spd INTEGER NOT NULL DEFAULT 0,
+  stamina INTEGER NOT NULL DEFAULT 100,
+  stamina_updated_at INTEGER NOT NULL,
+  locked INTEGER NOT NULL DEFAULT 0,
+  equip_collar TEXT NOT NULL DEFAULT '',
+  equip_armor TEXT NOT NULL DEFAULT '',
+  equip_crest TEXT NOT NULL DEFAULT '',
+  caught_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_pets_user ON user_pets(user_id);
+
+CREATE TABLE IF NOT EXISTS arena_stats (
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+  elo INTEGER NOT NULL DEFAULT 1000,
+  pvp_wins INTEGER NOT NULL DEFAULT 0,
+  pvp_losses INTEGER NOT NULL DEFAULT 0,
+  pve_wins INTEGER NOT NULL DEFAULT 0,
+  win_streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  daily_date TEXT NOT NULL DEFAULT '',
+  daily_pvp_rewards INTEGER NOT NULL DEFAULT 0,
+  daily_pve_rewards INTEGER NOT NULL DEFAULT 0,
+  daily_hunts INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 /**
@@ -157,6 +194,16 @@ export function initDatabase(dbPath = 'data/cauca.db') {
   for (const [col, def] of afkMigrations) {
     if (!afkCols.has(col)) {
       db.exec(`ALTER TABLE user_afk ADD COLUMN ${col} ${def}`);
+    }
+  }
+  const userCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  const userMigrations = [
+    ['active_pet_id', 'INTEGER NOT NULL DEFAULT 0'],
+    ['pet_capacity', 'INTEGER NOT NULL DEFAULT 6']
+  ];
+  for (const [col, def] of userMigrations) {
+    if (!userCols.has(col)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${col} ${def}`);
     }
   }
   return db;
