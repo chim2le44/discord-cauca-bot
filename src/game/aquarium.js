@@ -1,4 +1,5 @@
 import { runInTransaction } from '../db/database.js';
+import { getActivePetBonuses } from './pet.js';
 
 const RATE_BY_RARITY = {
   common: 0.04,
@@ -16,8 +17,9 @@ export function getCoinsPerHour(fishRow) {
   return Math.max(5, Math.round(fishRow.price * rate));
 }
 
-function computeAccrued(user, fishList, nowMs) {
-  const ratePerHour = fishList.reduce((sum, f) => sum + getCoinsPerHour(f), 0);
+function computeAccrued(user, fishList, nowMs, aquariumBonus = 0) {
+  const baseRate = fishList.reduce((sum, f) => sum + getCoinsPerHour(f), 0);
+  const ratePerHour = Math.round(baseRate * (1 + (aquariumBonus || 0)));
   if (fishList.length === 0 || !user.aquarium_last_claim_at || nowMs <= user.aquarium_last_claim_at) {
     return { ratePerHour, accruedCoins: 0 };
   }
@@ -31,7 +33,8 @@ function computeAccrued(user, fishList, nowMs) {
 export function getAquariumSummary(repo, userId, nowMs = Date.now()) {
   const user = repo.getOrCreateUser(userId, nowMs);
   const fishList = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-  const { ratePerHour, accruedCoins } = computeAccrued(user, fishList, nowMs);
+  const petBonuses = getActivePetBonuses(repo, userId);
+  const { ratePerHour, accruedCoins } = computeAccrued(user, fishList, nowMs, petBonuses.aquariumBonus);
   const bankedCoins = user.aquarium_banked_coins || 0;
   return {
     capacity: user.aquarium_capacity,
@@ -56,7 +59,8 @@ export function addFishToAquarium({ db, repo, userId, fishRowId, nowMs = Date.no
       return { ok: false, reason: 'fish_not_in_bag' };
     }
 
-    const { accruedCoins } = computeAccrued(user, aqFish, nowMs);
+    const petBonuses = getActivePetBonuses(repo, userId);
+    const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const bankedCoins = (user.aquarium_banked_coins || 0) + accruedCoins;
 
     db.prepare('UPDATE inventory_fish SET in_aquarium = 1 WHERE user_id = ? AND id = ? AND in_aquarium = 0')
@@ -84,7 +88,8 @@ export function removeFishFromAquarium({ db, repo, userId, fishRowId, nowMs = Da
     }
 
     const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-    const { accruedCoins } = computeAccrued(user, aqFish, nowMs);
+    const petBonuses = getActivePetBonuses(repo, userId);
+    const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const bankedCoins = (user.aquarium_banked_coins || 0) + accruedCoins;
     const remainingCount = aqFish.length - 1;
 
@@ -103,7 +108,8 @@ export function claimAquariumCoins({ db, repo, userId, nowMs = Date.now() }) {
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
     const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-    const { accruedCoins } = computeAccrued(user, aqFish, nowMs);
+    const petBonuses = getActivePetBonuses(repo, userId);
+    const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const totalClaimable = (user.aquarium_banked_coins || 0) + accruedCoins;
 
     if (totalClaimable <= 0) {

@@ -16,7 +16,9 @@ export const DAILY_REWARDS = [
 const THIRD_QUEST_POOL = [
   { quest_type: 'sell_coins', target: 1500, reward_coins: 500, reward_xp: 110, label: 'Bán cá kiếm 1,500 xu' },
   { quest_type: 'open_chest', target: 1, reward_coins: 450, reward_xp: 100, label: 'Mở 1 Rương Kho Báu' },
-  { quest_type: 'harvest_aquarium', target: 1, reward_coins: 400, reward_xp: 90, label: 'Thu hoạch xu Bể cá 1 lần' }
+  { quest_type: 'harvest_aquarium', target: 1, reward_coins: 400, reward_xp: 90, label: 'Thu hoạch xu Bể cá 1 lần' },
+  { quest_type: 'hunt_pet', target: 2, reward_coins: 500, reward_xp: 110, label: 'Đi săn Thủy Thú 2 lần' },
+  { quest_type: 'win_arena', target: 1, reward_coins: 550, reward_xp: 120, label: 'Thắng 1 trận Đấu Trường' }
 ];
 
 export const QUEST_LABELS = {
@@ -24,7 +26,9 @@ export const QUEST_LABELS = {
   catch_rare_plus: 'Câu 3 con cá từ bậc Hiếm trở lên',
   sell_coins: 'Bán cá kiếm 1,500 xu',
   open_chest: 'Mở 1 Rương Kho Báu',
-  harvest_aquarium: 'Thu hoạch xu Bể cá 1 lần'
+  harvest_aquarium: 'Thu hoạch xu Bể cá 1 lần',
+  hunt_pet: 'Đi săn Thủy Thú 2 lần',
+  win_arena: 'Thắng 1 trận Đấu Trường'
 };
 
 export function claimDaily({ db, repo, userId, now = new Date() }) {
@@ -71,7 +75,10 @@ export function getOrGenerateDailyQuests(db, repo, userId, now = new Date()) {
     const recheck = selectStmt.all(userId, todayVn);
     if (recheck.length > 0) return recheck;
 
-    const third = THIRD_QUEST_POOL[Math.floor(Math.random() * THIRD_QUEST_POOL.length)];
+    const baseThirdPool = THIRD_QUEST_POOL.slice(0, 3);
+    const hasPet = (repo.countUserPets?.(userId) || 0) > 0;
+    const pool = hasPet ? THIRD_QUEST_POOL : baseThirdPool;
+    const third = pool[Math.floor(Math.random() * pool.length)];
     const defs = [
       { quest_type: 'catch_any', target: 15, reward_coins: 350, reward_xp: 80 },
       { quest_type: 'catch_rare_plus', target: 3, reward_coins: 550, reward_xp: 120 },
@@ -112,6 +119,10 @@ export function advanceQuests(db, userId, event, now = new Date(), repo = null) 
     incStmt.run(amount, userId, todayVn, 'open_chest');
   } else if (event.type === 'aquarium') {
     incStmt.run(amount, userId, todayVn, 'harvest_aquarium');
+  } else if (event.type === 'hunt') {
+    incStmt.run(amount, userId, todayVn, 'hunt_pet');
+  } else if (event.type === 'arena_win') {
+    incStmt.run(amount, userId, todayVn, 'win_arena');
   }
 
   return db.prepare('SELECT * FROM user_quests WHERE user_id = ? AND quest_date = ? ORDER BY id ASC').all(userId, todayVn);

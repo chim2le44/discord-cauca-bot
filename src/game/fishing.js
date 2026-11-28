@@ -2,6 +2,7 @@ import { FISH_LIST, RARITIES, RARITY_KEYS } from '../data/fish.js';
 import { ITEM_MAP } from '../data/items.js';
 import { runInTransaction } from '../db/database.js';
 import { guildStateKey } from '../db/repositories.js';
+import { getActivePetBonuses } from './pet.js';
 import { getWeatherState } from './weather.js';
 
 const defaultCooldowns = new Map();
@@ -11,9 +12,9 @@ export function xpToNextLevel(level) {
   return Math.round(100 * Math.pow(level, 1.45));
 }
 
-export function computeTotalLuck({ rod, bait, weather, hasLuckCharm, isGoldenHour }) {
+export function computeTotalLuck({ rod, bait, weather, hasLuckCharm, isGoldenHour, petLuckBonus = 0 }) {
   const baseLuck = (rod?.luck || 0) + (bait?.luck || 0) + (weather?.rarityBonus || 0) + (hasLuckCharm ? 30 : 0);
-  return isGoldenHour ? Math.max(baseLuck * 2, baseLuck + 50) : baseLuck;
+  return (isGoldenHour ? Math.max(baseLuck * 2, baseLuck + 50) : baseLuck) + (petLuckBonus || 0);
 }
 
 export function computeRarityWeights(totalLuck) {
@@ -67,8 +68,8 @@ export function applyXp(user, gainedXp) {
   return { xp, level, levelUpCoins, leveledUp };
 }
 
-function rollBonusChest(chestMultiplier, rng) {
-  const chance = 0.05 * (chestMultiplier || 1);
+function rollBonusChest(chestMultiplier, rng, petChestBonus = 0) {
+  const chance = 0.05 * (chestMultiplier || 1) * (1 + (petChestBonus || 0));
   if (rng() >= chance) return null;
   const r = rng();
   if (r < 0.65) return 'wood_chest';
@@ -76,8 +77,8 @@ function rollBonusChest(chestMultiplier, rng) {
   return 'gold_chest';
 }
 
-export function getCastCooldownMs(rod, hasSpeedBuff) {
-  return Math.max(1500, 4000 - (rod?.cooldownReductionMs || 0) - (hasSpeedBuff ? 1000 : 0));
+export function getCastCooldownMs(rod, hasSpeedBuff, petCooldownReductionMs = 0) {
+  return Math.max(1500, 4000 - (rod?.cooldownReductionMs || 0) - (hasSpeedBuff ? 1000 : 0) - (petCooldownReductionMs || 0));
 }
 
 export function isCastingLocked(userId) {
@@ -134,13 +135,15 @@ export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rn
     const buffs = repo.getActiveBuffs(userId, nowMs);
     const hasLuckCharm = buffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = buffs.some((b) => b.buff_id === 'buff_speed');
+    const petBonuses = getActivePetBonuses(repo, userId);
 
     const totalLuck = computeTotalLuck({
       rod,
       bait,
       weather: weatherState.weather,
       hasLuckCharm,
-      isGoldenHour: weatherState.isGoldenHour
+      isGoldenHour: weatherState.isGoldenHour,
+      petLuckBonus: petBonuses.luckBonus
     });
 
     const weights = computeRarityWeights(totalLuck);
@@ -150,10 +153,10 @@ export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rn
     const weightBonus = (line.weightBonus || 0) + (hook.weightBonus || 0) + (bait.weightBonus || 0) + (weatherState.weather.weightBonus || 0);
     const r = Math.min(1, Math.max(0, Math.pow(rng(), 1.35) + weightBonus));
     const weight = Number((fish.minKg + r * (fish.maxKg - fish.minKg)).toFixed(2));
-    const isGiant = r >= 0.90;
+    const isGiant = r >= Math.max(0.84, 0.90 - petBonuses.giantBonus);
     const price = Math.max(1, Math.round(fish.basePrice * (0.7 + 0.6 * r) * (isGiant ? 1.35 : 1)));
 
-    const cooldownMs = getCastCooldownMs(rod, hasSpeedBuff);
+    const cooldownMs = getCastCooldownMs(rod, hasSpeedBuff, petBonuses.cooldownReductionMs);
     const rolledCatch = {
       fish,
       weight,
@@ -162,6 +165,7 @@ export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rn
       weatherId: weatherState.weather.id,
       xpBonus: weatherState.weather.xpBonus || 0,
       chestMultiplier: weatherState.weather.chestMultiplier || 1,
+      petChestBonus: petBonuses.chestBonus,
       bonusSec: line.bonusSec || 0,
       extraMistakes: hook.extraMistakes || 0,
       cooldownMs
@@ -244,7 +248,7 @@ export function finalizeCatch({ db, repo, userId, rolledCatch, wonMinigame, nowM
       ...(isPersonalRecord ? { heaviest_catch_kg: weight, heaviest_catch_fish_id: fish.id } : {})
     });
 
-    const chestDropped = rollBonusChest(rolledCatch.chestMultiplier, rng);
+    const chestDropped = rollBonusChest(rolledCatch.chestMultiplier, rng, rolledCatch.petChestBonus || 0);
     if (chestDropped) {
       repo.addItem(userId, chestDropped, 1);
     }

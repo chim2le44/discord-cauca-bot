@@ -2,13 +2,14 @@ import { FISH_LIST } from '../data/fish.js';
 import { ITEM_MAP } from '../data/items.js';
 import { runInTransaction } from '../db/database.js';
 import { applyXp, computeRarityWeights, computeTotalLuck, isCastingLocked } from './fishing.js';
+import { getActivePetBonuses } from './pet.js';
 import { getWeatherState } from './weather.js';
 
 export const AFK_MAX_DURATION_MS = 8 * 3600_000;
 export const AFK_RARITY_KEYS = ['common', 'uncommon', 'rare', 'epic'];
 
-export function getAfkIntervalMs(rod, hasSpeedBuff) {
-  return Math.max(85_000, 180_000 - ((rod?.tier || 1) - 1) * 10_000 - (hasSpeedBuff ? 15_000 : 0));
+export function getAfkIntervalMs(rod, hasSpeedBuff, petAfkSpeedBonusMs = 0) {
+  return Math.max(80_000, 180_000 - ((rod?.tier || 1) - 1) * 10_000 - (hasSpeedBuff ? 15_000 : 0) - (petAfkSpeedBonusMs || 0));
 }
 
 export function computeAfkRarityWeights(totalLuck) {
@@ -96,14 +97,16 @@ export function getAfkSummary(repo, userId, guildId = '', nowMs = Date.now()) {
   const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
   const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
   const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
+  const petBonuses = getActivePetBonuses(repo, userId);
 
-  const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+  const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
   const liveTotalLuck = computeTotalLuck({
     rod,
     bait: null,
     weather: weatherState.weather,
     hasLuckCharm,
-    isGoldenHour: weatherState.isGoldenHour
+    isGoldenHour: weatherState.isGoldenHour,
+    petLuckBonus: petBonuses.luckBonus
   });
   const intervalMs = isActive && session.interval_ms > 0 ? session.interval_ms : liveIntervalMs;
   const catchesPerHour = Number((3600_000 / intervalMs).toFixed(1));
@@ -179,13 +182,15 @@ export function startAfk({ db, repo, userId, guildId = '', nowMs = Date.now() })
     const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
     const weatherState = getWeatherState(repo, nowMs, guildId);
-    const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+    const petBonuses = getActivePetBonuses(repo, userId);
+    const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
     const totalLuck = computeTotalLuck({
       rod,
       bait: null,
       weather: weatherState.weather,
       hasLuckCharm,
-      isGoldenHour: weatherState.isGoldenHour
+      isGoldenHour: weatherState.isGoldenHour,
+      petLuckBonus: petBonuses.luckBonus
     });
     const session = repo.upsertAfkSession(userId, {
       startedAt: nowMs,
@@ -218,14 +223,16 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
     const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
     const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
+    const petBonuses = getActivePetBonuses(repo, userId);
 
-    const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+    const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
     const liveTotalLuck = computeTotalLuck({
       rod,
       bait: null,
       weather: weatherState.weather,
       hasLuckCharm,
-      isGoldenHour: weatherState.isGoldenHour
+      isGoldenHour: weatherState.isGoldenHour,
+      petLuckBonus: petBonuses.luckBonus
     });
     const intervalMs = session.interval_ms > 0 ? session.interval_ms : liveIntervalMs;
     const totalLuck = session.total_luck >= 0 ? session.total_luck : liveTotalLuck;
