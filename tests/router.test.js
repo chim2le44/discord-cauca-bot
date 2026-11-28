@@ -23,6 +23,9 @@ test('parsePrefixCommand ignores normal chat starting with dots and recognizes a
   assert.deepEqual(parsePrefixCommand('.F'), { cmd: 'f', args: [] });
   assert.deepEqual(parsePrefixCommand('.Ban all'), { cmd: 'ban', args: ['all'] });
   assert.deepEqual(parsePrefixCommand('.profile'), { cmd: 'hoso', args: [] });
+  assert.deepEqual(parsePrefixCommand('.pet'), { cmd: 'pet', args: [] });
+  assert.deepEqual(parsePrefixCommand('.san'), { cmd: 'san', args: [] });
+  assert.deepEqual(parsePrefixCommand('.dau 500'), { cmd: 'dau', args: ['500'] });
   assert.equal(parsePrefixCommand('.cuahang'), null);
   assert.equal(parsePrefixCommand('.tui'), null);
   assert.equal(parsePrefixCommand('.beca'), null);

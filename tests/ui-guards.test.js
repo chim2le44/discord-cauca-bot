@@ -13,7 +13,7 @@ import {
 } from '../src/interactions/guards.js';
 import { formatCoins, renderProgressBar, buildFishDashboardEmbed, buildHelpEmbed } from '../src/ui/embeds.js';
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
-import { ASSET_NAMES, getAssetPath } from '../src/ui/assets.js';
+import { ASSET_NAMES, PET_ASSET_NAMES, getAssetPath, getPetAssetName, getHuntResultGifName } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
 import { parsePrefixCommand } from '../src/commands/prefix/index.js';
 import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
@@ -57,14 +57,42 @@ test('channel restriction opens when empty, restricts when configured, respects 
   db.close();
 });
 
-test('slash commands include fish, hoso, afk, admin and all 5 Kafka assets exist locally', () => {
+test('slash commands include fish, hoso, afk, pet, dau, admin and all Kafka + 15 Pet assets exist with valid dimensions', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map((c) => c.name),
-    ['fish', 'hoso', 'afk', 'admin']
+    ['fish', 'hoso', 'afk', 'pet', 'dau', 'admin']
   );
   for (const fileName of Object.values(ASSET_NAMES)) {
-    assert.ok(fs.existsSync(getAssetPath(fileName)), `missing asset ${fileName}`);
+    const p = getAssetPath(fileName);
+    assert.ok(fs.existsSync(p), `missing asset ${fileName}`);
+    const buf = fs.readFileSync(p);
+    if (fileName.endsWith('.png')) {
+      assert.equal(buf.subarray(0, 4).toString('hex'), '89504e47', `${fileName} PNG magic`);
+      assert.equal(buf.readUInt32BE(16), 640, `${fileName} width`);
+      assert.equal(buf.readUInt32BE(20), 360, `${fileName} height`);
+    } else {
+      assert.equal(buf.subarray(0, 6).toString('ascii'), 'GIF89a', `${fileName} GIF89a magic`);
+      assert.equal(buf.readUInt16LE(6), 640, `${fileName} width`);
+      assert.equal(buf.readUInt16LE(8), 360, `${fileName} height`);
+      assert.ok(buf.length <= 350 * 1024, `${fileName} too large: ${buf.length}`);
+    }
   }
+  const petNames = Object.values(PET_ASSET_NAMES);
+  assert.equal(petNames.length, 15);
+  for (const fileName of petNames) {
+    const p = getAssetPath(fileName);
+    assert.ok(fs.existsSync(p), `missing pet asset ${fileName}`);
+    const buf = fs.readFileSync(p);
+    assert.equal(buf.subarray(0, 4).toString('hex'), '89504e47', `${fileName} PNG magic`);
+    assert.equal(buf.readUInt32BE(16), 256, `${fileName} width`);
+    assert.equal(buf.readUInt32BE(20), 256, `${fileName} height`);
+    assert.ok(buf.length <= 150 * 1024, `${fileName} too large: ${buf.length}`);
+  }
+  assert.equal(getPetAssetName('pet_dragon_tide'), 'pet_dragon_tide.png');
+  assert.equal(getPetAssetName('unknown_pet'), ASSET_NAMES.IDLE_PNG);
+  assert.equal(getHuntResultGifName({ caught: false }), ASSET_NAMES.HUNT_ESCAPE_GIF);
+  assert.equal(getHuntResultGifName({ caught: true, species: { rarity: 'rare' } }), ASSET_NAMES.HUNT_CATCH_GIF);
+  assert.equal(getHuntResultGifName({ caught: true, species: { rarity: 'mythic' } }), ASSET_NAMES.HUNT_RARE_GIF);
 });
 
 test('2-hub UI builders produce minimal 4-button fishing bar and spacious profile hub', () => {
@@ -123,7 +151,7 @@ test('.hd alias maps to help and buildHelpEmbed lists full commands within Disco
     assert.ok(field.value.length > 0 && field.value.length <= 1024, `field ${field.name} length ${field.value.length}`);
   }
   const combined = fields.map((f) => f.value).join('\n');
-  for (const token of ['.hd', '.f', '.afk', '.ban', '.hoso', '/admin backup']) {
+  for (const token of ['.hd', '.f', '.afk', '.ban', '.hoso', '.pet', '.san', '.dau', '/pet', '/dau', '/admin backup']) {
     assert.ok(combined.includes(token), `missing ${token} in help embed`);
   }
   assert.equal(combined.includes('.chetao'), false);
