@@ -6,6 +6,8 @@ import { acquireProcessLock, initDatabase } from './db/database.js';
 import { createRepositories } from './db/repositories.js';
 import { createMinigameManager } from './game/minigame.js';
 import { createBossManager } from './game/boss.js';
+import { createHuntManager } from './game/hunt.js';
+import { createArenaManager } from './game/arena.js';
 import { rotateWeatherIfDue } from './game/weather.js';
 import { startSchedulers } from './schedulers/loops.js';
 import { handleSlashCommand, SLASH_COMMANDS } from './commands/slash/index.js';
@@ -25,6 +27,12 @@ function main() {
   rotateWeatherIfDue(repo);
   const minigameManager = createMinigameManager();
   const bossManager = createBossManager({ db, repo });
+  const huntManager = createHuntManager({ db, repo });
+  const arenaManager = createArenaManager({ db, repo });
+  const isUserBusy = (uid) =>
+    minigameManager.hasActiveSession(uid)
+    || huntManager.hasActiveHunt(uid)
+    || arenaManager.hasActiveParticipant(uid);
 
   const client = new Client({
     intents: [
@@ -70,7 +78,7 @@ function main() {
     }
   }
 
-  const ctx = { db, repo, minigameManager, bossManager, backupDir, ownerIds, resolveOwners, startedAt: Date.now() };
+  const ctx = { db, repo, minigameManager, bossManager, huntManager, arenaManager, isUserBusy, backupDir, ownerIds, resolveOwners, startedAt: Date.now() };
 
   const schedulers = startSchedulers({
     client,

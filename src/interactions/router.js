@@ -32,6 +32,8 @@ import {
   executeCastFlow,
   toUpdatePayload
 } from './views.js';
+import { buildPetHubView } from './petViews.js';
+import { PET_NS_HANDLERS } from './petRouter.js';
 
 async function updateInPlace(interaction, view) {
   const payload = toUpdatePayload(view);
@@ -79,6 +81,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
     if (choice === 'dex') return updateInPlace(interaction, buildDexView(ctx, userId, username));
     if (choice === 'title') return updateInPlace(interaction, buildTitleView(ctx, userId));
     if (choice === 'top') return updateInPlace(interaction, buildLeaderboardView(ctx, userId, 'coins'));
+    if (choice === 'pet') return updateInPlace(interaction, toUpdatePayload(buildPetHubView(ctx, userId, username)));
   }
 }
 
@@ -400,6 +403,9 @@ async function handleAfk({ ctx, interaction, action, userId, username, guildId }
     return;
   }
   if (action === 'start') {
+    if (ctx.huntManager?.hasActiveHunt?.(userId) || ctx.arenaManager?.hasActiveParticipant?.(userId)) {
+      return interaction.reply({ content: '⏳ Bạn đang dở chuyến Đi Săn hoặc Đấu Trường, hãy hoàn tất trước khi bật AFK nhé!', flags: MessageFlags.Ephemeral });
+    }
     const res = startAfk({ db: ctx.db, repo: ctx.repo, userId, guildId });
     if (!res.ok) {
       const msg = res.reason === 'busy_minigame'
@@ -466,7 +472,8 @@ const NS_HANDLERS = {
   top: handleTop,
   equip: handleEquip,
   title: handleTitle,
-  boss: handleBoss
+  boss: handleBoss,
+  ...PET_NS_HANDLERS
 };
 
 export async function handleComponentInteraction(ctx, interaction) {

@@ -10,6 +10,11 @@ import {
   buildSellPromptView,
   executeCastFlow
 } from '../../interactions/views.js';
+import {
+  buildHuntPrepView,
+  buildPetHubView,
+  executePvpChallengeFlow
+} from '../../interactions/petViews.js';
 import { formatCoins } from '../../ui/embeds.js';
 
 const ALIAS_MAP = {
@@ -20,6 +25,9 @@ const ALIAS_MAP = {
   sell: 'ban',
   hoso: 'hoso',
   profile: 'hoso',
+  pet: 'pet',
+  san: 'san',
+  dau: 'dau',
   help: 'help',
   hd: 'help'
 };
@@ -116,6 +124,31 @@ export async function handlePrefixMessage(ctx, message) {
       }
       const target = mention || message.author;
       await sendFn(buildProfileHubView(ctx, target.id, target.globalName || target.username, { interactive: target.id === userId, guildId }));
+      return true;
+    }
+    case 'pet':
+      await sendFn(buildPetHubView(ctx, userId, username));
+      return true;
+    case 'san':
+      await sendFn(buildHuntPrepView(ctx, userId, username, { guildId }));
+      return true;
+    case 'dau': {
+      const mention = message.mentions?.users?.first();
+      if (!mention) {
+        await sendFn({ content: '⚔️ Cú pháp: `.dau @người_chơi [số_xu]` (tối đa 50,000 xu).' });
+        return true;
+      }
+      const betArg = parsed.args.find((a) => /^\d+$/.test(a));
+      const bet = betArg ? Number(betArg) : 0;
+      await executePvpChallengeFlow(ctx, {
+        challengerId: userId,
+        challengerName: username,
+        opponentUser: mention,
+        bet,
+        channelId: message.channelId || '',
+        guildId,
+        sendFn
+      });
       return true;
     }
     case 'help':

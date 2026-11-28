@@ -294,6 +294,9 @@ export async function broadcastRareCatchIfNeeded(channel, username, outcome) {
  * Thực thi luồng quăng cần chung cho cả nút `/fish` (cập nhật tại chỗ) và lệnh `.f`.
  */
 export async function executeCastFlow(ctx, { userId, username, guildId = '', sendFn, updateFn = null, editMessageFn, channel = null }) {
+  if (ctx.huntManager?.hasActiveHunt?.(userId) || ctx.arenaManager?.hasActiveParticipant?.(userId)) {
+    return sendFn({ content: '⏳ Bạn đang bận Đi Săn hoặc Đấu Trường, hãy hoàn tất trước khi câu cá nhé!', flags: MessageFlags.Ephemeral });
+  }
   const cast = castRod({ db: ctx.db, repo: ctx.repo, userId, guildId });
   if (!cast.ok) {
     if (cast.reason === 'afk_active') {
