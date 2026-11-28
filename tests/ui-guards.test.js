@@ -8,7 +8,7 @@ import { formatCoins, renderProgressBar, buildFishDashboardEmbed } from '../src/
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, getAssetPath } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
-import { buildProfileHubView } from '../src/interactions/views.js';
+import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
 
 test('channel restriction opens when empty, restricts when configured, and throttles notices 10s', () => {
   const db = initDatabase(':memory:');
@@ -69,5 +69,12 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   assert.equal(selfView.files.length, 1);
   const otherView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: false });
   assert.equal(otherView.components.length, 0);
+
+  const equipView = buildEquipView({ db, repo }, 'u1');
+  assert.equal(equipView.embeds[0].data.fields.length, 4);
+  const titleView = buildTitleView({ db, repo }, 'u1');
+  assert.ok(titleView.embeds[0].data.description.includes('Tiến độ:'));
+  const dexView = buildDexView({ db, repo }, 'u1', 'Minh', 'vuc_sau');
+  assert.ok(dexView.embeds[0].data.description.length <= 4096);
   db.close();
 });

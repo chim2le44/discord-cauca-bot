@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS user_dex (
   PRIMARY KEY (user_id, fish_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_user_dex_fish_weight
+  ON user_dex(fish_id, max_weight DESC);
+
 CREATE TABLE IF NOT EXISTS user_titles (
   user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
   title_id TEXT NOT NULL,
@@ -163,7 +166,7 @@ export function runInTransaction(db, fn) {
   }
 }
 
-function getVnDateStamp(now = new Date()) {
+export function getVnDateString(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh',
     year: 'numeric',
@@ -177,17 +180,78 @@ function getVnDateStamp(now = new Date()) {
  */
 export async function backupDatabase(db, backupDir = 'data/backups', now = new Date(), backupFn = backup) {
   fs.mkdirSync(backupDir, { recursive: true });
-  const fileName = `cauca-${getVnDateStamp(now)}.db`;
+  const fileName = `cauca-${getVnDateString(now)}.db`;
   const destPath = path.join(backupDir, fileName);
-  if (fs.existsSync(destPath)) {
-    fs.rmSync(destPath, { force: true });
+  const tmpPath = path.join(backupDir, `${fileName}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`);
+
+  try {
+    if (typeof backupFn === 'function') {
+      await backupFn(db, tmpPath);
+    } else {
+      db.prepare('VACUUM INTO ?').run(tmpPath);
+    }
+    fs.renameSync(tmpPath, destPath);
+    return destPath;
+  } catch (err) {
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
   }
-  if (typeof backupFn === 'function') {
-    await backupFn(db, destPath);
-  } else {
-    db.prepare('VACUUM INTO ?').run(destPath);
+}
+
+/**
+ * Khóa tiến trình theo file PID cạnh DB để tránh bật trùng 2 bot dùng cùng dữ liệu.
+ */
+export function acquireProcessLock(dbPath = 'data/cauca.db') {
+  if (!dbPath || dbPath === ':memory:') {
+    return { lockPath: null, release: () => {} };
   }
-  return destPath;
+
+  const dir = path.dirname(dbPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const lockPath = path.join(dir, '.cauca.lock');
+
+  if (fs.existsSync(lockPath)) {
+    const raw = fs.readFileSync(lockPath, 'utf8').trim();
+    const existingPid = Number(raw);
+    if (Number.isInteger(existingPid) && existingPid > 0 && existingPid !== process.pid) {
+      let alive = false;
+      try {
+        process.kill(existingPid, 0);
+        alive = true;
+      } catch (err) {
+        if (err?.code === 'EPERM') alive = true;
+      }
+      if (alive) {
+        throw new Error(
+          `Bot đang chạy ở một cửa sổ/tiến trình khác (PID ${existingPid}, khóa: ${lockPath}).\n` +
+          'Hãy tắt tiến trình cũ trước khi bật lại để tránh lỗi trả lời trùng trên Discord!'
+        );
+      }
+    }
+  }
+
+  fs.writeFileSync(lockPath, String(process.pid), 'utf8');
+  return {
+    lockPath,
+    release: () => {
+      try {
+        if (fs.existsSync(lockPath) && fs.readFileSync(lockPath, 'utf8').trim() === String(process.pid)) {
+          fs.rmSync(lockPath, { force: true });
+        }
+      } catch {
+        // ignore cleanup errors on shutdown
+      }
+    }
+  };
+}
+
+/**
+ * Xóa các bản ghi nhiệm vụ ngày cũ hơn keepDays ngày để giữ DB gọn nhẹ.
+ */
+export function pruneOldQuests(db, keepDays = 30, now = new Date()) {
+  const cutoffDate = getVnDateString(new Date(now.getTime() - keepDays * 86_400_000));
+  const res = db.prepare('DELETE FROM user_quests WHERE quest_date < ?').run(cutoffDate);
+  return res.changes;
 }
 
 /**

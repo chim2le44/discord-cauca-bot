@@ -5,6 +5,7 @@ import { RECIPES } from '../data/recipes.js';
 import { TITLE_MAP } from '../data/titles.js';
 import { ZONES } from '../data/zones.js';
 import { DIRECTIONS } from '../game/minigame.js';
+import { formatCoins } from './embeds.js';
 
 function backToHubButton(ownerId, label = 'Hồ sơ') {
   return new ButtonBuilder()
@@ -67,7 +68,7 @@ export function buildBagComponents(ownerId, page, totalPages, fishList) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`bag:prev:${page}:${ownerId}`).setLabel('◀ Trước').setStyle(ButtonStyle.Secondary).setDisabled(page <= 1),
       new ButtonBuilder().setCustomId(`bag:next:${page}:${ownerId}`).setLabel('Sau ▶').setStyle(ButtonStyle.Secondary).setDisabled(page >= totalPages),
-      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Quay lại câu').setEmoji('🎣').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Đi câu').setEmoji('🎣').setStyle(ButtonStyle.Primary),
       backToHubButton(ownerId)
     )
   ];
@@ -75,7 +76,7 @@ export function buildBagComponents(ownerId, page, totalPages, fishList) {
   if (fishList.length > 0) {
     const select = new StringSelectMenuBuilder()
       .setCustomId(`bag:lock:${page}:${ownerId}`)
-      .setPlaceholder('Chọn cá để Khóa / Mở khóa (chống bán nhầm)')
+      .setPlaceholder('🔒 Chọn cá để Khóa / Mở khóa...')
       .addOptions(
         fishList.slice(0, 25).map((row) => {
           const fish = FISH_MAP[row.fish_id];
@@ -98,17 +99,17 @@ export function buildSellConfirmComponents(ownerId) {
       new ButtonBuilder().setCustomId(`sell:all:${ownerId}`).setLabel('Bán hết').setEmoji('💰').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`sell:common:${ownerId}`).setLabel('Bán Thường').setEmoji('⚪').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId(`sell:uncommon:${ownerId}`).setLabel('Bán Khá').setEmoji('🟢').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Quay lại câu').setEmoji('🎣').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Đi câu').setEmoji('🎣').setStyle(ButtonStyle.Primary),
       backToHubButton(ownerId)
     )
   ];
 }
 
-export function buildShopComponents(ownerId, category) {
+export function buildShopComponents(ownerId, category, ownedSet = new Set(), user = null) {
   const catRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`shop:cat:${ownerId}`)
-      .setPlaceholder('Chọn danh mục cửa hàng')
+      .setPlaceholder('🏪 Chọn danh mục cửa hàng...')
       .addOptions([
         { label: 'Cần câu', value: 'rod', emoji: '🎣', default: category === 'rod' },
         { label: 'Dây câu', value: 'line', emoji: '🧵', default: category === 'line' },
@@ -118,17 +119,23 @@ export function buildShopComponents(ownerId, category) {
       ])
   );
 
+  const gearDesc = (item) => {
+    if (user && user[`equipped_${category}`] === item.id) return '⭐ Đang dùng';
+    if (ownedSet.has(item.id)) return '✅ Đã sở hữu';
+    return 'Chưa sở hữu';
+  };
+
   let buyOptions = [];
   if (category === 'rod') {
-    buyOptions = RODS.filter((r) => r.price > 0).map((r) => ({ label: `${r.name} (${r.price.toLocaleString()} xu)`, value: `item:${r.id}:1`, emoji: r.emoji }));
+    buyOptions = RODS.filter((r) => r.price > 0).map((r) => ({ label: `${r.name} (${formatCoins(r.price)} xu)`, description: gearDesc(r), value: `item:${r.id}:1`, emoji: r.emoji }));
   } else if (category === 'line') {
-    buyOptions = LINES.filter((l) => l.price > 0).map((l) => ({ label: `${l.name} (${l.price.toLocaleString()} xu)`, value: `item:${l.id}:1`, emoji: l.emoji }));
+    buyOptions = LINES.filter((l) => l.price > 0).map((l) => ({ label: `${l.name} (${formatCoins(l.price)} xu)`, description: gearDesc(l), value: `item:${l.id}:1`, emoji: l.emoji }));
   } else if (category === 'hook') {
-    buyOptions = HOOKS.filter((h) => h.price > 0).map((h) => ({ label: `${h.name} (${h.price.toLocaleString()} xu)`, value: `item:${h.id}:1`, emoji: h.emoji }));
+    buyOptions = HOOKS.filter((h) => h.price > 0).map((h) => ({ label: `${h.name} (${formatCoins(h.price)} xu)`, description: gearDesc(h), value: `item:${h.id}:1`, emoji: h.emoji }));
   } else if (category === 'bait') {
     for (const b of BAITS.filter((x) => x.price > 0)) {
-      buyOptions.push({ label: `${b.name} x5 (${(b.price * 5).toLocaleString()} xu)`, value: `item:${b.id}:5`, emoji: b.emoji });
-      buyOptions.push({ label: `${b.name} x20 (${(b.price * 20).toLocaleString()} xu)`, value: `item:${b.id}:20`, emoji: b.emoji });
+      buyOptions.push({ label: `${b.name} x5 (${formatCoins(b.price * 5)} xu)`, value: `item:${b.id}:5`, emoji: b.emoji });
+      buyOptions.push({ label: `${b.name} x20 (${formatCoins(b.price * 20)} xu)`, value: `item:${b.id}:20`, emoji: b.emoji });
     }
   } else {
     buyOptions = [
@@ -140,11 +147,11 @@ export function buildShopComponents(ownerId, category) {
   const buyRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`shop:buy:${category}:${ownerId}`)
-      .setPlaceholder('Chọn món muốn mua...')
+      .setPlaceholder('🛍️ Chọn món muốn mua...')
       .addOptions(buyOptions.slice(0, 25))
   );
 
-  const navRow = new ActionRowBuilder().addComponents(backToHubButton(ownerId, 'Quay lại Hồ sơ'));
+  const navRow = new ActionRowBuilder().addComponents(backToHubButton(ownerId));
   return [catRow, buyRow, navRow];
 }
 
@@ -153,7 +160,7 @@ export function buildAquariumComponents(ownerId, aqFish, bagFish) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`aq:claim:${ownerId}`).setLabel('Thu hoạch xu').setEmoji('💰').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`aq:upgrade:${ownerId}`).setLabel('Mở thêm ô bể').setEmoji('⬆️').setStyle(ButtonStyle.Secondary),
-      backToHubButton(ownerId, 'Quay lại Hồ sơ')
+      backToHubButton(ownerId)
     )
   ];
 
@@ -162,11 +169,11 @@ export function buildAquariumComponents(ownerId, aqFish, bagFish) {
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`aq:add:${ownerId}`)
-          .setPlaceholder('Thả cá từ giỏ vào bể...')
+          .setPlaceholder('🐠 Thả cá từ giỏ vào bể...')
           .addOptions(
             bagFish.slice(0, 25).map((f) => ({
               label: `#${f.id} ${FISH_MAP[f.fish_id]?.name || f.fish_id} (${f.weight}kg)`,
-              description: `${RARITIES[f.rarity].name} • Giá ${f.price.toLocaleString()} xu`,
+              description: `${RARITIES[f.rarity].name} • Giá ${formatCoins(f.price)} xu`,
               value: String(f.id)
             }))
           )
@@ -179,7 +186,7 @@ export function buildAquariumComponents(ownerId, aqFish, bagFish) {
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`aq:rm:${ownerId}`)
-          .setPlaceholder('Rút cá từ bể về giỏ...')
+          .setPlaceholder('🎒 Rút cá từ bể về giỏ...')
           .addOptions(
             aqFish.slice(0, 25).map((f) => ({
               label: `#${f.id} ${FISH_MAP[f.fish_id]?.name || f.fish_id} (${f.weight}kg)`,
@@ -206,8 +213,8 @@ export function buildChestComponents(ownerId, counts) {
       )
     ),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`hub:craft:${ownerId}`).setLabel('Sang Chế tạo').setEmoji('🛠️').setStyle(ButtonStyle.Secondary),
-      backToHubButton(ownerId, 'Quay lại Hồ sơ')
+      new ButtonBuilder().setCustomId(`hub:craft:${ownerId}`).setLabel('Chế tạo').setEmoji('🛠️').setStyle(ButtonStyle.Secondary),
+      backToHubButton(ownerId)
     )
   ];
 }
@@ -225,8 +232,8 @@ export function buildCraftComponents(ownerId) {
       )
     ),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`hub:chest:${ownerId}`).setLabel('Sang Kho Rương').setEmoji('📦').setStyle(ButtonStyle.Secondary),
-      backToHubButton(ownerId, 'Quay lại Hồ sơ')
+      new ButtonBuilder().setCustomId(`hub:chest:${ownerId}`).setLabel('Kho rương').setEmoji('📦').setStyle(ButtonStyle.Secondary),
+      backToHubButton(ownerId)
     )
   ];
 }
@@ -236,7 +243,7 @@ export function buildQuestComponents(ownerId, hasClaimable) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`quest:claim:${ownerId}`).setLabel('Nhận thưởng').setEmoji('🎁').setStyle(ButtonStyle.Success).setDisabled(!hasClaimable),
       new ButtonBuilder().setCustomId(`quest:daily:${ownerId}`).setLabel('Điểm danh').setEmoji('📅').setStyle(ButtonStyle.Primary),
-      backToHubButton(ownerId, 'Quay lại Hồ sơ')
+      backToHubButton(ownerId)
     )
   ];
 }
@@ -246,11 +253,11 @@ export function buildZoneComponents(ownerId, unlockedZones, currentZone) {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`zone:pick:${ownerId}`)
-        .setPlaceholder('Chọn hoặc mở khóa khu vực...')
+        .setPlaceholder('🗺️ Chọn hoặc mở khóa khu vực...')
         .addOptions(
           ZONES.map((z) => {
             const isUnlocked = unlockedZones.includes(z.id);
-            const tag = z.id === currentZone ? 'Đang ở đây' : isUnlocked ? 'Đã mở khóa' : `Mở: Lv.${z.minLevel} & ${z.unlockCost.toLocaleString()} xu`;
+            const tag = z.id === currentZone ? 'Đang ở đây' : isUnlocked ? 'Đã mở khóa' : `Mở: Lv.${z.minLevel} & ${formatCoins(z.unlockCost)} xu`;
             return {
               label: `${z.name}`,
               description: tag,
@@ -262,8 +269,8 @@ export function buildZoneComponents(ownerId, unlockedZones, currentZone) {
         )
     ),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Đi câu ngay').setEmoji('🎣').setStyle(ButtonStyle.Primary),
-      backToHubButton(ownerId, 'Quay lại Hồ sơ')
+      new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Đi câu').setEmoji('🎣').setStyle(ButtonStyle.Primary),
+      backToHubButton(ownerId)
     )
   ];
 }
@@ -273,7 +280,7 @@ export function buildDexComponents(ownerId, currentZoneId) {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`dex:zone:${ownerId}`)
-        .setPlaceholder('Chọn khu vực muốn tra cứu...')
+        .setPlaceholder('📖 Chọn khu vực muốn tra cứu...')
         .addOptions(
           ZONES.map((z) => ({
             label: z.name,
@@ -283,7 +290,7 @@ export function buildDexComponents(ownerId, currentZoneId) {
           }))
         )
     ),
-    new ActionRowBuilder().addComponents(backToHubButton(ownerId, 'Quay lại Hồ sơ'))
+    new ActionRowBuilder().addComponents(backToHubButton(ownerId))
   ];
 }
 
@@ -304,7 +311,7 @@ export function buildLeaderboardComponents(ownerId, currentMetric) {
           .setStyle(key === currentMetric ? ButtonStyle.Primary : ButtonStyle.Secondary)
       )
     ),
-    new ActionRowBuilder().addComponents(backToHubButton(ownerId, 'Quay lại Hồ sơ'))
+    new ActionRowBuilder().addComponents(backToHubButton(ownerId))
   ];
 }
 
@@ -327,11 +334,11 @@ export function buildEquipComponents(ownerId, ownedMap, user) {
   };
 
   return [
-    buildSelect('rod', RODS, 'Chọn Cần câu...'),
-    buildSelect('line', LINES, 'Chọn Dây câu...'),
-    buildSelect('hook', HOOKS, 'Chọn Lưỡi câu...'),
-    buildSelect('bait', BAITS, 'Chọn Mồi câu...', true),
-    new ActionRowBuilder().addComponents(backToHubButton(ownerId, 'Quay lại Hồ sơ'))
+    buildSelect('rod', RODS, '🎣 Chọn Cần câu...'),
+    buildSelect('line', LINES, '🧵 Chọn Dây câu...'),
+    buildSelect('hook', HOOKS, '🪝 Chọn Lưỡi câu...'),
+    buildSelect('bait', BAITS, '🪱 Chọn Mồi câu...', true),
+    new ActionRowBuilder().addComponents(backToHubButton(ownerId))
   ];
 }
 
@@ -354,10 +361,10 @@ export function buildTitleComponents(ownerId, ownedTitleIds, activeTitle) {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`title:pick:${ownerId}`)
-        .setPlaceholder('Chọn danh hiệu gắn lên hồ sơ...')
+        .setPlaceholder('🏅 Chọn danh hiệu gắn lên hồ sơ...')
         .addOptions(opts)
     ),
-    new ActionRowBuilder().addComponents(backToHubButton(ownerId, 'Quay lại Hồ sơ'))
+    new ActionRowBuilder().addComponents(backToHubButton(ownerId))
   ];
 }
 

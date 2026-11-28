@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder } from 'discord.js';
@@ -16,9 +17,13 @@ export function getAssetPath(name) {
   return path.join(ASSETS_DIR, name);
 }
 
+const ASSET_BUFFERS = new Map(
+  Object.values(ASSET_NAMES).map((name) => [name, fs.readFileSync(getAssetPath(name))])
+);
+
 export function createAssetAttachment(name) {
   return {
-    attachment: new AttachmentBuilder(getAssetPath(name), { name }),
+    attachment: new AttachmentBuilder(ASSET_BUFFERS.get(name) || getAssetPath(name), { name }),
     url: `attachment://${name}`
   };
 }

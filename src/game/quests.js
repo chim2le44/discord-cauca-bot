@@ -1,6 +1,6 @@
 import { RARITY_KEYS } from '../data/fish.js';
 import { runInTransaction } from '../db/database.js';
-import { xpToNextLevel } from './fishing.js';
+import { applyXp } from './fishing.js';
 import { getVnDateString } from './weather.js';
 
 export const DAILY_REWARDS = [
@@ -148,16 +148,7 @@ export function claimCompletedQuests(db, userId, now = new Date()) {
     }
 
     const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId);
-    let xp = user.xp + totalXp;
-    let level = user.level;
-    let levelUpCoins = 0;
-    let leveledUp = false;
-    while (xp >= xpToNextLevel(level)) {
-      xp -= xpToNextLevel(level);
-      level += 1;
-      levelUpCoins += level * 100;
-      leveledUp = true;
-    }
+    const { xp, level, levelUpCoins, leveledUp } = applyXp(user, totalXp);
 
     const coinsGain = totalCoins + levelUpCoins;
     db.prepare('UPDATE users SET coins = coins + ?, total_earned = total_earned + ?, xp = ?, level = ? WHERE user_id = ?')

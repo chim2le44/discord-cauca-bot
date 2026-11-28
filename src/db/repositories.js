@@ -1,5 +1,9 @@
 import { runInTransaction } from './database.js';
 
+export function guildStateKey(guildId, key) {
+  return guildId ? `guild:${guildId}:${key}` : key;
+}
+
 const ALLOWED_USER_FIELDS = new Set([
   'coins', 'xp', 'level', 'current_zone', 'unlocked_zones',
   'equipped_rod', 'equipped_line', 'equipped_hook', 'equipped_bait',
@@ -13,11 +17,67 @@ const ALLOWED_USER_FIELDS = new Set([
  */
 export function createRepositories(db) {
   const getUserStmt = db.prepare('SELECT * FROM users WHERE user_id = ?');
-  const insertUserStmt = db.prepare('INSERT OR IGNORE INTO users (user_id, created_at) VALUES (?, ?)');
+  const insertUserStmt = db.prepare('INSERT OR IGNORE INTO users (user_id, coins, created_at) VALUES (?, 200, ?)');
+  const countAllUsersStmt = db.prepare('SELECT COUNT(*) AS cnt FROM users');
+  const countAllFishStmt = db.prepare('SELECT COUNT(*) AS cnt FROM inventory_fish');
   const addItemStmt = db.prepare(`
     INSERT INTO user_items (user_id, item_id, quantity)
     VALUES (?, ?, ?)
     ON CONFLICT(user_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity
+  `);
+  const addFishStmt = db.prepare(`
+    INSERT INTO inventory_fish (user_id, fish_id, rarity, weight, price, is_giant, locked, in_aquarium, caught_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+  `);
+  const listBagFishStmt = db.prepare(`
+    SELECT * FROM inventory_fish
+    WHERE user_id = ? AND in_aquarium = ?
+    ORDER BY id DESC
+    LIMIT ? OFFSET ?
+  `);
+  const listAquariumCandidatesStmt = db.prepare(`
+    SELECT * FROM inventory_fish
+    WHERE user_id = ? AND in_aquarium = 0
+    ORDER BY price DESC, id DESC
+    LIMIT ?
+  `);
+  const countBagFishStmt = db.prepare('SELECT COUNT(*) AS cnt FROM inventory_fish WHERE user_id = ? AND in_aquarium = ?');
+  const getFishByIdStmt = db.prepare('SELECT * FROM inventory_fish WHERE user_id = ? AND id = ?');
+  const updateFishLockStmt = db.prepare('UPDATE inventory_fish SET locked = ? WHERE user_id = ? AND id = ?');
+  const subItemStmt = db.prepare(`
+    UPDATE user_items SET quantity = quantity - ?
+    WHERE user_id = ? AND item_id = ? AND quantity >= ?
+  `);
+  const getItemQtyStmt = db.prepare('SELECT quantity FROM user_items WHERE user_id = ? AND item_id = ?');
+  const listUserItemsStmt = db.prepare('SELECT item_id, quantity FROM user_items WHERE user_id = ? AND quantity > 0');
+  const upsertBuffStmt = db.prepare(`
+    INSERT INTO user_buffs (user_id, buff_id, expires_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(user_id, buff_id) DO UPDATE SET expires_at = excluded.expires_at
+  `);
+  const getActiveBuffsStmt = db.prepare('SELECT buff_id, expires_at FROM user_buffs WHERE user_id = ? AND expires_at > ?');
+  const recordDexCatchStmt = db.prepare(`
+    INSERT INTO user_dex (user_id, fish_id, count, max_weight, first_caught_at)
+    VALUES (?, ?, 1, ?, ?)
+    ON CONFLICT(user_id, fish_id) DO UPDATE SET
+      count = count + 1,
+      max_weight = MAX(max_weight, excluded.max_weight)
+  `);
+  const listUserDexStmt = db.prepare('SELECT * FROM user_dex WHERE user_id = ?');
+  const unlockTitleStmt = db.prepare('INSERT OR IGNORE INTO user_titles (user_id, title_id, unlocked_at) VALUES (?, ?, ?)');
+  const listUserTitlesStmt = db.prepare('SELECT title_id, unlocked_at FROM user_titles WHERE user_id = ? ORDER BY unlocked_at ASC');
+  const getServerStateStmt = db.prepare('SELECT value FROM server_state WHERE key = ?');
+  const setServerStateStmt = db.prepare(`
+    INSERT INTO server_state (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+  const logAdminActionStmt = db.prepare(`
+    INSERT INTO admin_logs (admin_id, action, target_id, detail, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  const listGuildEventChannelsStmt = db.prepare(`
+    SELECT key, value FROM server_state
+    WHERE (key LIKE 'guild:%:event_channel_id' OR key = 'event_channel_id') AND value != ''
   `);
 
   function getUser(userId) {
@@ -34,6 +94,7 @@ export function createRepositories(db) {
         addItemStmt.run(userId, 'rod_bamboo', 1);
         addItemStmt.run(userId, 'line_basic', 1);
         addItemStmt.run(userId, 'hook_iron', 1);
+        addItemStmt.run(userId, 'bait_worm', 5);
       }
       return getUserStmt.get(userId);
     });
@@ -49,44 +110,31 @@ export function createRepositories(db) {
   }
 
   function addFish(userId, { fishId, rarity, weight, price, isGiant = false, locked = false, caughtAt = Date.now() }) {
-    const res = db.prepare(`
-      INSERT INTO inventory_fish (user_id, fish_id, rarity, weight, price, is_giant, locked, in_aquarium, caught_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-    `).run(userId, fishId, rarity, weight, price, isGiant ? 1 : 0, locked ? 1 : 0, caughtAt);
+    const res = addFishStmt.run(userId, fishId, rarity, weight, price, isGiant ? 1 : 0, locked ? 1 : 0, caughtAt);
     return Number(res.lastInsertRowid);
   }
 
   function listBagFish(userId, { limit = 10, offset = 0, inAquarium = 0 } = {}) {
-    return db.prepare(`
-      SELECT * FROM inventory_fish
-      WHERE user_id = ? AND in_aquarium = ?
-      ORDER BY id DESC
-      LIMIT ? OFFSET ?
-    `).all(userId, inAquarium, limit, offset);
+    return listBagFishStmt.all(userId, inAquarium, limit, offset);
   }
 
   function listAquariumCandidates(userId, limit = 25) {
-    return db.prepare(`
-      SELECT * FROM inventory_fish
-      WHERE user_id = ? AND in_aquarium = 0
-      ORDER BY price DESC, id DESC
-      LIMIT ?
-    `).all(userId, limit);
+    return listAquariumCandidatesStmt.all(userId, limit);
   }
 
   function countBagFish(userId, inAquarium = 0) {
-    return db.prepare('SELECT COUNT(*) AS cnt FROM inventory_fish WHERE user_id = ? AND in_aquarium = ?').get(userId, inAquarium).cnt;
+    return countBagFishStmt.get(userId, inAquarium).cnt;
   }
 
   function getFishById(userId, rowId) {
-    return db.prepare('SELECT * FROM inventory_fish WHERE user_id = ? AND id = ?').get(userId, rowId) || null;
+    return getFishByIdStmt.get(userId, rowId) || null;
   }
 
   function toggleFishLock(userId, rowId) {
     const row = getFishById(userId, rowId);
     if (!row) return null;
     const next = row.locked ? 0 : 1;
-    db.prepare('UPDATE inventory_fish SET locked = ? WHERE user_id = ? AND id = ?').run(next, userId, rowId);
+    updateFishLockStmt.run(next, userId, rowId);
     return next;
   }
 
@@ -97,76 +145,67 @@ export function createRepositories(db) {
       return getItemQty(userId, itemId);
     }
     const need = Math.abs(delta);
-    const res = db.prepare(`
-      UPDATE user_items SET quantity = quantity - ?
-      WHERE user_id = ? AND item_id = ? AND quantity >= ?
-    `).run(need, userId, itemId, need);
+    const res = subItemStmt.run(need, userId, itemId, need);
     return res.changes > 0 ? getItemQty(userId, itemId) : -1;
   }
 
   function getItemQty(userId, itemId) {
-    const row = db.prepare('SELECT quantity FROM user_items WHERE user_id = ? AND item_id = ?').get(userId, itemId);
+    const row = getItemQtyStmt.get(userId, itemId);
     return row ? row.quantity : 0;
   }
 
   function listUserItems(userId) {
-    return db.prepare('SELECT item_id, quantity FROM user_items WHERE user_id = ? AND quantity > 0').all(userId);
+    return listUserItemsStmt.all(userId);
   }
 
   function upsertBuff(userId, buffId, expiresAt) {
-    db.prepare(`
-      INSERT INTO user_buffs (user_id, buff_id, expires_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT(user_id, buff_id) DO UPDATE SET expires_at = excluded.expires_at
-    `).run(userId, buffId, expiresAt);
+    upsertBuffStmt.run(userId, buffId, expiresAt);
   }
 
   function getActiveBuffs(userId, nowMs = Date.now()) {
-    return db.prepare('SELECT buff_id, expires_at FROM user_buffs WHERE user_id = ? AND expires_at > ?').all(userId, nowMs);
+    return getActiveBuffsStmt.all(userId, nowMs);
   }
 
   function recordDexCatch(userId, fishId, weight, nowMs = Date.now()) {
-    db.prepare(`
-      INSERT INTO user_dex (user_id, fish_id, count, max_weight, first_caught_at)
-      VALUES (?, ?, 1, ?, ?)
-      ON CONFLICT(user_id, fish_id) DO UPDATE SET
-        count = count + 1,
-        max_weight = MAX(max_weight, excluded.max_weight)
-    `).run(userId, fishId, weight, nowMs);
+    recordDexCatchStmt.run(userId, fishId, weight, nowMs);
   }
 
   function listUserDex(userId) {
-    return db.prepare('SELECT * FROM user_dex WHERE user_id = ?').all(userId);
+    return listUserDexStmt.all(userId);
   }
 
-  function getServerRecordWeight(fishId) {
-    return db.prepare(`
-      SELECT user_id, max_weight FROM user_dex
-      WHERE fish_id = ?
-      ORDER BY max_weight DESC
-      LIMIT 1
-    `).get(fishId) || null;
+  function getServerRecordWeights(fishIds) {
+    const records = new Map();
+    if (!Array.isArray(fishIds) || fishIds.length === 0) return records;
+    const placeholders = fishIds.map(() => '?').join(', ');
+    const rows = db.prepare(`
+      SELECT fish_id, MAX(max_weight) AS max_weight
+      FROM user_dex
+      WHERE fish_id IN (${placeholders})
+      GROUP BY fish_id
+    `).all(...fishIds);
+    for (const row of rows) {
+      records.set(row.fish_id, { max_weight: row.max_weight });
+    }
+    return records;
   }
 
   function unlockTitle(userId, titleId, nowMs = Date.now()) {
-    const res = db.prepare('INSERT OR IGNORE INTO user_titles (user_id, title_id, unlocked_at) VALUES (?, ?, ?)').run(userId, titleId, nowMs);
+    const res = unlockTitleStmt.run(userId, titleId, nowMs);
     return res.changes > 0;
   }
 
   function listUserTitles(userId) {
-    return db.prepare('SELECT title_id, unlocked_at FROM user_titles WHERE user_id = ? ORDER BY unlocked_at ASC').all(userId);
+    return listUserTitlesStmt.all(userId);
   }
 
   function getServerState(key, fallback = null) {
-    const row = db.prepare('SELECT value FROM server_state WHERE key = ?').get(key);
+    const row = getServerStateStmt.get(key);
     return row ? row.value : fallback;
   }
 
   function setServerState(key, value) {
-    db.prepare(`
-      INSERT INTO server_state (key, value) VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(key, String(value));
+    setServerStateStmt.run(key, String(value));
   }
 
   function getJsonState(key, fallback = null) {
@@ -184,10 +223,25 @@ export function createRepositories(db) {
   }
 
   function logAdminAction({ adminId, action, targetId = '', detail = '', createdAt = Date.now() }) {
-    db.prepare(`
-      INSERT INTO admin_logs (admin_id, action, target_id, detail, created_at)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(adminId, action, targetId, detail, createdAt);
+    logAdminActionStmt.run(adminId, action, targetId, detail, createdAt);
+  }
+
+  function listGuildEventChannels() {
+    const rows = listGuildEventChannelsStmt.all();
+    return rows.map((row) => {
+      if (row.key === 'event_channel_id') {
+        return { guildId: '', channelId: row.value };
+      }
+      const match = /^guild:([^:]+):event_channel_id$/.exec(row.key);
+      return { guildId: match ? match[1] : '', channelId: row.value };
+    });
+  }
+
+  function getBotStats() {
+    return {
+      userCount: countAllUsersStmt.get().cnt,
+      fishCount: countAllFishStmt.get().cnt
+    };
   }
 
   return {
@@ -207,13 +261,15 @@ export function createRepositories(db) {
     getActiveBuffs,
     recordDexCatch,
     listUserDex,
-    getServerRecordWeight,
+    getServerRecordWeights,
     unlockTitle,
     listUserTitles,
     getServerState,
     setServerState,
     getJsonState,
     setJsonState,
-    logAdminAction
+    logAdminAction,
+    listGuildEventChannels,
+    getBotStats
   };
 }

@@ -15,6 +15,10 @@ export function loadEnv(envObj = process.env) {
     discordToken,
     clientId: String(envObj.CLIENT_ID || '').trim(),
     guildId: String(envObj.GUILD_ID || '').trim(),
-    dbPath: String(envObj.DB_PATH || 'data/cauca.db').trim() || 'data/cauca.db'
+    dbPath: String(envObj.DB_PATH || 'data/cauca.db').trim() || 'data/cauca.db',
+    ownerIds: String(envObj.OWNER_IDS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
   };
 }

@@ -1,4 +1,5 @@
-import { backupDatabase, pruneOldBackups } from '../db/database.js';
+import { backupDatabase, pruneOldBackups, pruneOldQuests } from '../db/database.js';
+import { guildStateKey } from '../db/repositories.js';
 import { activateGoldenHour, getVnDateString, getWeatherState, rotateWeatherIfDue } from '../game/weather.js';
 
 const ACTIVITY_WINDOW_MS = 2 * 3600_000;
@@ -36,32 +37,35 @@ export function startSchedulers({
     try {
       rotateWeatherIfDue(repo, nowMs);
 
-      const activeBoss = bossManager.getActiveBoss();
-      if (activeBoss && nowMs >= activeBoss.expiresAt) {
-        const timeoutResult = bossManager.finishBoss(false, nowMs);
-        if (timeoutResult) {
-          await onBossTimeout(timeoutResult);
+      for (const activeBoss of bossManager.listActiveBosses()) {
+        if (nowMs >= activeBoss.expiresAt) {
+          const timeoutResult = bossManager.finishBoss(false, nowMs, activeBoss.guildId);
+          if (timeoutResult) {
+            await onBossTimeout(timeoutResult);
+          }
         }
       }
 
-      const eventChannelId = repo.getServerState('event_channel_id', '');
-      const lastActivity = Number(repo.getServerState('last_activity_at', '0')) || 0;
-      const isServerActive = Boolean(eventChannelId) && lastActivity > 0 && (nowMs - lastActivity <= ACTIVITY_WINDOW_MS);
+      for (const { guildId, channelId } of repo.listGuildEventChannels()) {
+        const lastActivity = Number(repo.getServerState(guildStateKey(guildId, 'last_activity_at'), '0')) || 0;
+        const isServerActive = Boolean(channelId) && lastActivity > 0 && (nowMs - lastActivity <= ACTIVITY_WINDOW_MS);
+        if (!isServerActive) continue;
 
-      if (isServerActive) {
-        const weatherState = getWeatherState(repo, nowMs);
-        const lastAutoGolden = Number(repo.getServerState('last_auto_golden_at', '0')) || 0;
+        const weatherState = getWeatherState(repo, nowMs, guildId);
+        const autoGoldenKey = guildStateKey(guildId, 'last_auto_golden_at');
+        const lastAutoGolden = Number(repo.getServerState(autoGoldenKey, '0')) || 0;
         if (!weatherState.isGoldenHour && (lastAutoGolden === 0 || nowMs - lastAutoGolden >= AUTO_GOLDEN_INTERVAL_MS)) {
-          const gh = activateGoldenHour(repo, 20, nowMs);
-          repo.setServerState('last_auto_golden_at', String(nowMs));
-          await onGoldenHourStart({ channelId: eventChannelId, ...gh });
+          const gh = activateGoldenHour(repo, 20, nowMs, guildId);
+          repo.setServerState(autoGoldenKey, String(nowMs));
+          await onGoldenHourStart({ guildId, channelId, ...gh });
         }
 
-        const lastAutoBoss = Number(repo.getServerState('last_auto_boss_at', '0')) || 0;
-        if (!bossManager.getActiveBoss() && (lastAutoBoss === 0 || nowMs - lastAutoBoss >= AUTO_BOSS_INTERVAL_MS)) {
-          const spawnRes = bossManager.spawnBoss({ channelId: eventChannelId, nowMs });
+        const autoBossKey = guildStateKey(guildId, 'last_auto_boss_at');
+        const lastAutoBoss = Number(repo.getServerState(autoBossKey, '0')) || 0;
+        if (!bossManager.getActiveBoss(guildId) && (lastAutoBoss === 0 || nowMs - lastAutoBoss >= AUTO_BOSS_INTERVAL_MS)) {
+          const spawnRes = bossManager.spawnBoss({ channelId, guildId, nowMs });
           if (spawnRes.ok) {
-            repo.setServerState('last_auto_boss_at', String(nowMs));
+            repo.setServerState(autoBossKey, String(nowMs));
             await onBossSpawn(spawnRes.bossState);
           }
         }
@@ -74,6 +78,7 @@ export function startSchedulers({
       if (vnHour >= 4 && lastBackupDate !== todayVn) {
         await backupDatabase(db, backupDir, nowDate);
         pruneOldBackups(backupDir, 7, nowDate);
+        pruneOldQuests(db, 30, nowDate);
         repo.setServerState('last_backup_date', todayVn);
       }
     } finally {

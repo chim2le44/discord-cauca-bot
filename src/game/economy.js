@@ -5,8 +5,8 @@ import { runInTransaction } from '../db/database.js';
 import { getWeatherState } from './weather.js';
 
 export const BAG_STEP = 50;
-export const MAX_BAG_CAPACITY = 500;
-export const MAX_AQUARIUM_CAPACITY = 10;
+export const MAX_BAG_CAPACITY = 1000;
+export const MAX_AQUARIUM_CAPACITY = 20;
 
 export function getBagUpgradeCost(currentCapacity) {
   const stepIndex = Math.max(0, Math.floor((currentCapacity - 150) / BAG_STEP));
@@ -19,9 +19,31 @@ export function getAquariumUpgradeCost(currentCapacity) {
 }
 
 /**
+ * Ước tính nhanh số cá hợp lệ và tổng xu thu về nếu bán ngay (không thay đổi DB).
+ */
+export function getSellEstimate({ db, repo, userId, scope = 'all', guildId = '', nowMs = Date.now() }) {
+  if (scope !== 'all' && !RARITY_KEYS.includes(scope)) {
+    return { count: 0, baseTotal: 0, estimatedCoins: 0, multiplier: 1 };
+  }
+  const rows = scope === 'all'
+    ? db.prepare('SELECT price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').all(userId)
+    : db.prepare('SELECT price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').all(userId, scope);
+
+  const weatherState = getWeatherState(repo, nowMs, guildId);
+  const multiplier = Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0)).toFixed(2));
+  const baseTotal = rows.reduce((sum, r) => sum + r.price, 0);
+  return {
+    count: rows.length,
+    baseTotal,
+    estimatedCoins: Math.round(baseTotal * multiplier),
+    multiplier
+  };
+}
+
+/**
  * Bán cá chưa khóa và không nằm trong bể cá bên trong 1 transaction nguyên tử.
  */
-export function sellFish({ db, repo, userId, scope = 'all', nowMs = Date.now() }) {
+export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs = Date.now() }) {
   if (scope !== 'all' && !RARITY_KEYS.includes(scope)) {
     return { ok: false, reason: 'invalid_scope', soldCount: 0, totalCoins: 0 };
   }
@@ -36,7 +58,7 @@ export function sellFish({ db, repo, userId, scope = 'all', nowMs = Date.now() }
       return { ok: true, soldCount: 0, totalCoins: 0, multiplier: 1, newBalance: user.coins };
     }
 
-    const weatherState = getWeatherState(repo, nowMs);
+    const weatherState = getWeatherState(repo, nowMs, guildId);
     const sunnyBonus = weatherState.weather.sellBonus || 0;
     const goldenBonus = weatherState.isGoldenHour ? 0.25 : 0;
     const multiplier = Number((1 + sunnyBonus + goldenBonus).toFixed(2));

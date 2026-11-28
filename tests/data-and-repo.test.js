@@ -4,7 +4,7 @@ import { initDatabase } from '../src/db/database.js';
 import { createRepositories } from '../src/db/repositories.js';
 import { ZONES } from '../src/data/zones.js';
 import { FISH_LIST } from '../src/data/fish.js';
-import { RODS, LINES, HOOKS, BAITS, CHESTS, MATERIALS } from '../src/data/items.js';
+import { RODS, LINES, HOOKS, BAITS, CHESTS, MATERIALS, ALL_ITEMS } from '../src/data/items.js';
 import { RECIPES } from '../src/data/recipes.js';
 import { TITLES } from '../src/data/titles.js';
 import { WEATHERS } from '../src/data/weather.js';
@@ -12,16 +12,18 @@ import { BOSSES } from '../src/data/bosses.js';
 
 test('static catalogs meet spec counts and cross-references', () => {
   assert.equal(ZONES.length, 5);
-  assert.ok(FISH_LIST.length >= 55);
+  assert.ok(FISH_LIST.length >= 86);
+  assert.equal(new Set(FISH_LIST.map((f) => f.id)).size, FISH_LIST.length);
   for (const z of ZONES) {
     const inZone = FISH_LIST.filter((f) => f.zoneId === z.id);
-    assert.ok(inZone.length >= 11, `zone ${z.id} has < 11 fish`);
+    assert.ok(inZone.length >= 17, `zone ${z.id} has < 17 fish`);
   }
   assert.ok(FISH_LIST.some((f) => f.weatherOnly === 'blood_moon'));
-  assert.equal(RODS.length, 6);
-  assert.equal(LINES.length, 4);
-  assert.equal(HOOKS.length, 4);
-  assert.ok(BAITS.length >= 7);
+  assert.equal(RODS.length, 9);
+  assert.equal(LINES.length, 7);
+  assert.equal(HOOKS.length, 7);
+  assert.ok(BAITS.length >= 10);
+  assert.equal(new Set(ALL_ITEMS.map((i) => i.id)).size, ALL_ITEMS.length);
   assert.equal(CHESTS.length, 3);
   assert.equal(MATERIALS.length, 4);
   assert.equal(RECIPES.length, 5);

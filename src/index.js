@@ -1,7 +1,8 @@
 import 'dotenv/config';
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import path from 'node:path';
+import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { loadEnv } from './config/env.js';
-import { initDatabase } from './db/database.js';
+import { acquireProcessLock, initDatabase } from './db/database.js';
 import { createRepositories } from './db/repositories.js';
 import { createMinigameManager } from './game/minigame.js';
 import { createBossManager } from './game/boss.js';
@@ -15,6 +16,7 @@ import { buildBossEmbed } from './ui/embeds.js';
 
 function main() {
   const env = loadEnv();
+  const lock = acquireProcessLock(env.dbPath);
   const db = initDatabase(env.dbPath);
   const repo = createRepositories(db);
   rotateWeatherIfDue(repo);
@@ -29,13 +31,16 @@ function main() {
     ]
   });
 
-  const ctx = { db, repo, minigameManager, bossManager, backupDir: 'data/backups' };
+  const backupDir = env.dbPath === ':memory:' ? 'data/backups' : path.join(path.dirname(env.dbPath), 'backups');
+  const ownerIds = new Set(env.ownerIds);
+  const ctx = { db, repo, minigameManager, bossManager, backupDir, ownerIds, startedAt: Date.now() };
 
   const schedulers = startSchedulers({
     client,
     db,
     repo,
     bossManager,
+    backupDir,
     onGoldenHourStart: async ({ channelId, minutes }) => {
       const ch = await client.channels.fetch(channelId).catch(() => null);
       if (ch?.send) {
@@ -45,7 +50,7 @@ function main() {
     onBossSpawn: async (bossState) => {
       const ch = await client.channels.fetch(bossState.channelId).catch(() => null);
       if (!ch?.send) {
-        bossManager.clearBoss();
+        bossManager.clearBoss(bossState.guildId);
         return;
       }
       const msg = await ch.send({
@@ -53,7 +58,7 @@ function main() {
         components: buildBossComponents(false)
       }).catch(() => null);
       if (!msg) {
-        bossManager.clearBoss();
+        bossManager.clearBoss(bossState.guildId);
         return;
       }
       bossState.messageId = msg.id;
@@ -72,7 +77,26 @@ function main() {
     }
   });
 
+  async function resolveOwners(readyClient) {
+    try {
+      const app = await readyClient.application?.fetch();
+      const owner = app?.owner;
+      if (!owner) return;
+      if ('members' in owner && owner.members) {
+        for (const member of owner.members.values()) {
+          ownerIds.add(member.id);
+        }
+      } else if (owner.id) {
+        ownerIds.add(owner.id);
+      }
+    } catch (err) {
+      console.error('[Owner Fetch Warning]', err.message);
+    }
+  }
+
   async function syncSlashCommands(readyClient) {
+    await readyClient.application?.commands?.set([]).catch(() => {});
+
     if (env.guildId) {
       const guild = await readyClient.guilds.fetch(env.guildId).catch(() => null);
       if (guild) {
@@ -97,6 +121,11 @@ function main() {
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.log(`🎣 Bot câu cá đã sẵn sàng với tên: ${readyClient.user.tag}`);
+    readyClient.user.setPresence({
+      status: 'online',
+      activities: [{ name: '🎣 /fish • Câu cá giải trí', type: ActivityType.Playing }]
+    });
+    await resolveOwners(readyClient);
     await syncSlashCommands(readyClient).catch((err) => {
       console.error('[Deploy Warning] Lỗi đồng bộ lệnh "/":', err.message);
     });
@@ -108,6 +137,10 @@ function main() {
     }
   });
 
+  client.on(Events.Error, (err) => {
+    console.error('[Discord Client Error]', err.message);
+  });
+
   client.on(Events.InteractionCreate, async (interaction) => {
     try {
       if (interaction.isChatInputCommand()) {
@@ -117,7 +150,7 @@ function main() {
       }
     } catch (err) {
       console.error('[Interaction Error]', err);
-      const replyPayload = { content: '⚠️ Có lỗi nhỏ xảy ra, bạn thử lại giúp mình nhé!', ephemeral: true };
+      const replyPayload = { content: '⚠️ Có lỗi nhỏ xảy ra, bạn thử lại giúp mình nhé!', flags: MessageFlags.Ephemeral };
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp(replyPayload).catch(() => {});
       } else {
@@ -134,20 +167,31 @@ function main() {
     }
   });
 
-  const shutdown = () => {
+  let shuttingDown = false;
+  const shutdown = (exitCode = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log('🛑 Đang tắt bot an toàn...');
     schedulers.stop();
     client.destroy();
-    db.close();
-    process.exit(0);
+    try {
+      db.close();
+    } catch {
+      // ignore db close errors on shutdown
+    }
+    lock.release();
+    process.exit(exitCode);
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+  process.on('unhandledRejection', (err) => {
+    console.error('[Unhandled Rejection]', err);
+  });
 
   client.login(env.discordToken).catch((err) => {
     console.error('❌ Đăng nhập Discord thất bại:', err.message);
-    shutdown();
+    shutdown(1);
   });
 }
 

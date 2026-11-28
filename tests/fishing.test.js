@@ -36,7 +36,7 @@ test('out-of-bait fallback, legendary auto-lock, and minigame fail reward', () =
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
   repo.getOrCreateUser('u1');
-  repo.updateUser('u1', { equipped_bait: 'bait_worm' }); // qty is 0
+  repo.updateUser('u1', { equipped_bait: 'bait_shrimp' }); // qty is 0
   const cast = castRod({ db, repo, userId: 'u1', nowMs: 1_700_000_000_000, rng: () => 0.1 });
   assert.equal(cast.ok, true);
   assert.equal(repo.getUser('u1').equipped_bait, 'bait_basic');
@@ -57,11 +57,15 @@ test('out-of-bait fallback, legendary auto-lock, and minigame fail reward', () =
   assert.equal(repo.getItemQty('u1', 'driftwood'), 1);
 
   const mg = createMinigameManager();
-  const s = mg.startSession({ userId: 'u1', rarity: 'epic', bonusSec: 0, extraMistakes: 0, rng: () => 0 });
+  const tBase = 1_700_000_020_000;
+  const s = mg.startSession({ userId: 'u1', rarity: 'epic', bonusSec: 0, extraMistakes: 0, nowMs: tBase, rng: () => 0 });
   assert.equal(s.sequence.length, 3);
-  const wrongRes = mg.handleButton('u1', 'right');
+  assert.equal(s.expiresAt - tBase, 15_000);
+  assert.equal(mg.startSession({ userId: 'u2', rarity: 'legendary', bonusSec: 0, extraMistakes: 0, nowMs: tBase, rng: () => 0 }).expiresAt - tBase, 16_000);
+  assert.equal(mg.startSession({ userId: 'u3', rarity: 'mythic', bonusSec: 0, extraMistakes: 0, nowMs: tBase, rng: () => 0 }).expiresAt - tBase, 17_000);
+  const wrongRes = mg.handleButton('u1', 'right', tBase + 1000);
   assert.equal(wrongRes.status, 'continue');
-  const wrongRes2 = mg.handleButton('u1', 'right');
+  const wrongRes2 = mg.handleButton('u1', 'right', tBase + 2000);
   assert.equal(wrongRes2.status, 'lost');
   db.close();
 });

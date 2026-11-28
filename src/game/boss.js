@@ -1,28 +1,40 @@
 import { BOSSES, BOSS_MAP, BOSS_DURATION_MS, BOSS_ATTACK_COOLDOWN_MS, BOSS_CONSOLATION_COINS } from '../data/bosses.js';
 import { ITEM_MAP } from '../data/items.js';
 import { runInTransaction } from '../db/database.js';
-import { xpToNextLevel } from './fishing.js';
+import { guildStateKey } from '../db/repositories.js';
+import { applyXp } from './fishing.js';
 
 export function createBossManager({ db, repo }) {
-  let activeBoss = null;
+  const activeBosses = new Map();
 
-  function getActiveBoss() {
-    return activeBoss;
+  function keyOf(guildId = '') {
+    return guildId || 'default';
   }
 
-  function clearBoss() {
-    activeBoss = null;
+  function getActiveBoss(guildId = '') {
+    return activeBosses.get(keyOf(guildId)) || null;
   }
 
-  function spawnBoss({ bossId = null, channelId, nowMs = Date.now(), rng = Math.random }) {
-    if (activeBoss) {
-      return { ok: false, reason: 'boss_active', activeBoss };
+  function listActiveBosses() {
+    return [...activeBosses.values()];
+  }
+
+  function clearBoss(guildId = '') {
+    activeBosses.delete(keyOf(guildId));
+  }
+
+  function spawnBoss({ bossId = null, channelId, guildId = '', nowMs = Date.now(), rng = Math.random }) {
+    const key = keyOf(guildId);
+    const existing = activeBosses.get(key);
+    if (existing) {
+      return { ok: false, reason: 'boss_active', activeBoss: existing };
     }
     const boss = (bossId && BOSS_MAP[bossId]) || BOSSES[Math.floor(rng() * BOSSES.length)];
-    activeBoss = {
+    const bossState = {
       boss,
       hp: boss.maxHp,
       maxHp: boss.maxHp,
+      guildId,
       channelId,
       messageId: null,
       startedAt: nowMs,
@@ -31,14 +43,17 @@ export function createBossManager({ db, repo }) {
       cooldowns: new Map(),
       finishing: false
     };
-    return { ok: true, bossState: activeBoss };
+    activeBosses.set(key, bossState);
+    return { ok: true, bossState };
   }
 
-  function finishBoss(defeated, nowMs = Date.now()) {
+  function finishBoss(defeated, nowMs = Date.now(), guildId = '') {
+    const key = keyOf(guildId);
+    const activeBoss = activeBosses.get(key);
     if (!activeBoss || activeBoss.finishing) return null;
     activeBoss.finishing = true;
     const snapshot = activeBoss;
-    activeBoss = null;
+    activeBosses.delete(key);
 
     const entries = [...snapshot.damageByUser.entries()].sort((a, b) => b[1] - a[1]);
     if (entries.length === 0) {
@@ -64,13 +79,8 @@ export function createBossManager({ db, repo }) {
 
         const shareCoins = Math.round(snapshot.boss.poolCoins * (damage / totalDamage));
         let coinsGain = snapshot.boss.baseCoins + shareCoins;
-        let xp = user.xp + snapshot.boss.xpReward;
-        let level = user.level;
-        while (xp >= xpToNextLevel(level)) {
-          xp -= xpToNextLevel(level);
-          level += 1;
-          coinsGain += level * 100;
-        }
+        const { xp, level, levelUpCoins } = applyXp(user, snapshot.boss.xpReward);
+        coinsGain += levelUpCoins;
 
         let chestId = null;
         if (i === 0) chestId = 'gold_chest';
@@ -96,13 +106,14 @@ export function createBossManager({ db, repo }) {
     return { defeated, bossState: snapshot, payouts };
   }
 
-  function attackBoss({ userId, nowMs = Date.now(), rng = Math.random }) {
+  function attackBoss({ userId, guildId = '', nowMs = Date.now(), rng = Math.random }) {
+    const activeBoss = activeBosses.get(keyOf(guildId));
     if (!activeBoss || activeBoss.finishing) {
       return { ok: false, reason: 'no_boss' };
     }
 
     if (nowMs >= activeBoss.expiresAt) {
-      const timeoutRes = finishBoss(false, nowMs);
+      const timeoutRes = finishBoss(false, nowMs, guildId);
       return { ok: false, reason: 'expired', timeoutResult: timeoutRes };
     }
 
@@ -120,10 +131,10 @@ export function createBossManager({ db, repo }) {
     activeBoss.cooldowns.set(userId, nowMs + BOSS_ATTACK_COOLDOWN_MS);
     activeBoss.damageByUser.set(userId, (activeBoss.damageByUser.get(userId) || 0) + damage);
     activeBoss.hp = Math.max(0, activeBoss.hp - damage);
-    repo.setServerState('last_activity_at', String(nowMs));
+    repo.setServerState(guildStateKey(guildId, 'last_activity_at'), String(nowMs));
 
     if (activeBoss.hp <= 0) {
-      const finish = finishBoss(true, nowMs);
+      const finish = finishBoss(true, nowMs, guildId);
       return {
         ok: true,
         defeated: true,
@@ -151,6 +162,7 @@ export function createBossManager({ db, repo }) {
 
   return {
     getActiveBoss,
+    listActiveBosses,
     spawnBoss,
     attackBoss,
     finishBoss,

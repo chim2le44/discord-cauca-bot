@@ -1,10 +1,11 @@
-import { EmbedBuilder } from 'discord.js';
+import { MessageFlags } from 'discord.js';
 import { FISH_LIST, RARITIES } from '../data/fish.js';
 import { CHESTS, ITEM_MAP } from '../data/items.js';
-import { TITLE_MAP } from '../data/titles.js';
+import { TITLE_MAP, TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
 import { getAquariumSummary } from '../game/aquarium.js';
-import { castRod, finalizeCatch, xpToNextLevel } from '../game/fishing.js';
+import { getSellEstimate } from '../game/economy.js';
+import { castRod, finalizeCatch, releaseCastingLock, xpToNextLevel } from '../game/fishing.js';
 import { getLeaderboard } from '../game/leaderboard.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
@@ -17,13 +18,16 @@ import {
   buildChestEmbed,
   buildCraftEmbed,
   buildDexEmbed,
+  buildEquipEmbed,
   buildFishDashboardEmbed,
   buildHelpEmbed,
   buildLeaderboardEmbed,
   buildMinigameEmbed,
   buildProfileEmbed,
   buildQuestEmbed,
+  buildSellPromptEmbed,
   buildShopEmbed,
+  buildTitleEmbed,
   buildZoneWeatherEmbed,
   getCatchGifName
 } from '../ui/embeds.js';
@@ -57,12 +61,12 @@ export function toUpdatePayload(view) {
   };
 }
 
-export function buildDashboardView(ctx, userId, username) {
+export function buildDashboardView(ctx, userId, username, guildId = '') {
   const nowMs = Date.now();
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const bagCount = ctx.repo.countBagFish(userId, 0);
   const baitQty = ctx.repo.getItemQty(userId, user.equipped_bait);
-  const weatherState = getWeatherState(ctx.repo, nowMs);
+  const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   const activeBuffs = ctx.repo.getActiveBuffs(userId, nowMs);
   const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_GIF);
 
@@ -83,13 +87,21 @@ export function buildDashboardView(ctx, userId, username) {
   };
 }
 
-export function buildProfileHubView(ctx, userId, username, { interactive = true } = {}) {
+export function buildProfileHubView(ctx, userId, username, { interactive = true, guildId = '' } = {}) {
   const nowMs = Date.now();
-  const user = ctx.repo.getOrCreateUser(userId, nowMs);
+  const user = interactive ? ctx.repo.getOrCreateUser(userId, nowMs) : ctx.repo.getUser(userId);
+  if (!user) {
+    return {
+      content: `ℹ️ **${username}** chưa bắt đầu câu cá!`,
+      embeds: [],
+      components: [],
+      files: []
+    };
+  }
   const dexRows = ctx.repo.listUserDex(userId);
   const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs);
   const title = user.active_title ? TITLE_MAP[user.active_title] : null;
-  const weatherState = getWeatherState(ctx.repo, nowMs);
+  const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_PNG);
 
   return {
@@ -110,14 +122,12 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true 
   };
 }
 
-export const buildProfileView = buildProfileHubView;
-
 export function buildBagView(ctx, userId, username, page = 1) {
   const user = ctx.repo.getOrCreateUser(userId);
   const totalBagCount = ctx.repo.countBagFish(userId, 0);
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(totalBagCount / pageSize));
-  const safePage = Math.min(totalPages, Math.max(1, page));
+  const safePage = Math.min(totalPages, Math.max(1, Math.floor(Number(page) || 1)));
   const fishList = ctx.repo.listBagFish(userId, { limit: pageSize, offset: (safePage - 1) * pageSize, inAquarium: 0 });
   return {
     embeds: [buildBagEmbed({ username, user, fishList, totalBagCount, page: safePage, totalPages })],
@@ -127,9 +137,10 @@ export function buildBagView(ctx, userId, username, page = 1) {
 
 export function buildShopView(ctx, userId, username, category = 'rod') {
   const user = ctx.repo.getOrCreateUser(userId);
+  const ownedSet = new Set(ctx.repo.listUserItems(userId).map((i) => i.item_id));
   return {
-    embeds: [buildShopEmbed({ username, user, category })],
-    components: buildShopComponents(userId, category)
+    embeds: [buildShopEmbed({ username, user, category, ownedSet })],
+    components: buildShopComponents(userId, category, ownedSet, user)
   };
 }
 
@@ -174,11 +185,11 @@ export function buildQuestView(ctx, userId, username) {
   };
 }
 
-export function buildZoneView(ctx, userId) {
+export function buildZoneView(ctx, userId, guildId = '') {
   const nowMs = Date.now();
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const unlocked = JSON.parse(user.unlocked_zones || '["ao_lang"]');
-  const weatherState = getWeatherState(ctx.repo, nowMs);
+  const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   return {
     embeds: [buildZoneWeatherEmbed({ user, weatherState, nowMs })],
     components: buildZoneComponents(userId, unlocked, user.current_zone)
@@ -199,11 +210,7 @@ export function buildDexView(ctx, userId, username, zoneId = null) {
   const zone = ZONE_MAP[targetZoneId];
   const zoneFish = FISH_LIST.filter((f) => f.zoneId === targetZoneId);
   const dexMap = new Map(ctx.repo.listUserDex(userId).map((d) => [d.fish_id, d]));
-  const serverRecords = new Map();
-  for (const f of zoneFish) {
-    const rec = ctx.repo.getServerRecordWeight(f.id);
-    if (rec) serverRecords.set(f.id, rec);
-  }
+  const serverRecords = ctx.repo.getServerRecordWeights(zoneFish.map((f) => f.id));
   return {
     embeds: [buildDexEmbed({ username, zone, zoneFish, dexMap, serverRecords })],
     components: buildDexComponents(userId, targetZoneId)
@@ -213,22 +220,12 @@ export function buildDexView(ctx, userId, username, zoneId = null) {
 export function buildEquipView(ctx, userId) {
   const user = ctx.repo.getOrCreateUser(userId);
   const ownedMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
-  const rod = ITEM_MAP[user.equipped_rod];
-  const line = ITEM_MAP[user.equipped_line];
-  const hook = ITEM_MAP[user.equipped_hook];
-  const bait = ITEM_MAP[user.equipped_bait];
+  const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
+  const line = ITEM_MAP[user.equipped_line] || ITEM_MAP.line_basic;
+  const hook = ITEM_MAP[user.equipped_hook] || ITEM_MAP.hook_iron;
+  const bait = ITEM_MAP[user.equipped_bait] || ITEM_MAP.bait_basic;
   return {
-    embeds: [
-      new EmbedBuilder()
-        .setColor(0x3498db)
-        .setTitle('🧰 Trang Bị Hiện Tại')
-        .setDescription([
-          `${rod.emoji} **Cần câu:** ${rod.name}`,
-          `${line.emoji} **Dây câu:** ${line.name}`,
-          `${hook.emoji} **Lưỡi câu:** ${hook.name}`,
-          `${bait.emoji} **Mồi câu:** ${bait.name}`
-        ].join('\n\n'))
-    ],
+    embeds: [buildEquipEmbed({ rod, line, hook, bait })],
     components: buildEquipComponents(userId, ownedMap, user)
   };
 }
@@ -239,30 +236,16 @@ export function buildTitleView(ctx, userId) {
   const owned = ctx.repo.listUserTitles(userId).map((t) => t.title_id);
   const current = user.active_title ? TITLE_MAP[user.active_title] : null;
   return {
-    embeds: [
-      new EmbedBuilder()
-        .setColor(0x9b59b6)
-        .setTitle('🏅 Danh Hiệu Của Bạn')
-        .setDescription(
-          owned.length === 0
-            ? '*Bạn chưa mở khóa danh hiệu nào. Hãy đi câu để mở khóa nhé!*'
-            : `Danh hiệu đang gắn: ${current ? `${current.emoji} **${current.name}**` : '*Không có*'}\n\nĐã mở khóa: **${owned.length}** danh hiệu.`
-        )
-    ],
+    embeds: [buildTitleEmbed({ ownedCount: owned.length, totalCount: TITLES.length, currentTitle: current })],
     components: buildTitleComponents(userId, owned, user.active_title)
   };
 }
 
-export function buildSellPromptView(ctx, userId) {
+export function buildSellPromptView(ctx, userId, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId);
+  const estimate = getSellEstimate({ db: ctx.db, repo: ctx.repo, userId, guildId });
   return {
-    embeds: [
-      new EmbedBuilder()
-        .setColor(0x2ecc71)
-        .setTitle('💰 Bán Cá Trong Giỏ')
-        .setDescription('Cá đã **🔒 Khóa** hoặc đang trong **🐠 Bể cá** sẽ luôn được giữ lại an toàn.\n\nChọn cách bán bên dưới hoặc gõ `.ban all`:')
-        .setFooter({ text: `Số dư hiện tại: ${user.coins.toLocaleString()} xu` })
-    ],
+    embeds: [buildSellPromptEmbed({ user, estimate })],
     components: buildSellConfirmComponents(userId)
   };
 }
@@ -285,24 +268,24 @@ export async function broadcastRareCatchIfNeeded(channel, username, outcome) {
 /**
  * Thực thi luồng quăng cần chung cho cả nút `/fish` (cập nhật tại chỗ) và lệnh `.f`.
  */
-export async function executeCastFlow(ctx, { userId, username, sendFn, updateFn = null, editMessageFn, channel = null }) {
-  const cast = castRod({ db: ctx.db, repo: ctx.repo, userId });
+export async function executeCastFlow(ctx, { userId, username, guildId = '', sendFn, updateFn = null, editMessageFn, channel = null }) {
+  const cast = castRod({ db: ctx.db, repo: ctx.repo, userId, guildId });
   if (!cast.ok) {
     if (cast.reason === 'busy') {
-      return sendFn({ content: '⏳ Bạn đang kéo một con cá khác, hãy hoàn tất trước đã!', ephemeral: true });
+      return sendFn({ content: '⏳ Bạn đang kéo một con cá khác, hãy hoàn tất trước đã!', flags: MessageFlags.Ephemeral });
     }
     if (cast.reason === 'cooldown') {
       const sec = (cast.remainingMs / 1000).toFixed(1);
-      return sendFn({ content: `⏱️ Cần đang thu dây, đợi **${sec}s** nữa nhé!`, ephemeral: true });
+      return sendFn({ content: `⏱️ Cần đang thu dây, đợi **${sec}s** nữa nhé!`, flags: MessageFlags.Ephemeral });
     }
     if (cast.reason === 'bag_full') {
       return sendFn({
         content: `🎒 Giỏ cá đã đầy (**${cast.bagCount}/${cast.bagCapacity}**)! Hãy bán bớt cá trước khi câu tiếp:`,
         components: buildSellConfirmComponents(userId),
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
-    return sendFn({ content: '⚠️ Không thể quăng cần lúc này.', ephemeral: true });
+    return sendFn({ content: '⚠️ Không thể quăng cần lúc này.', flags: MessageFlags.Ephemeral });
   }
 
   if (cast.type === 'instant') {
@@ -351,14 +334,21 @@ export async function executeCastFlow(ctx, { userId, username, sendFn, updateFn 
     }
   });
 
-  const { attachment: biteAttachment } = createAssetAttachment(ASSET_NAMES.BITE_GIF);
-  const mgPayload = {
-    embeds: [buildMinigameEmbed({ username, session, fish: rc.fish })],
-    components: buildMinigameComponents(userId),
-    files: [biteAttachment]
-  };
+  let sentMsg;
+  try {
+    const { attachment: biteAttachment } = createAssetAttachment(ASSET_NAMES.BITE_GIF);
+    const mgPayload = {
+      embeds: [buildMinigameEmbed({ username, session, fish: rc.fish })],
+      components: buildMinigameComponents(userId),
+      files: [biteAttachment]
+    };
 
-  const sentMsg = updateFn ? await updateFn(toUpdatePayload(mgPayload)) : await sendFn(mgPayload);
+    sentMsg = updateFn ? await updateFn(toUpdatePayload(mgPayload)) : await sendFn(mgPayload);
+  } catch (err) {
+    ctx.minigameManager.cancelUserSession(userId);
+    releaseCastingLock(userId);
+    throw err;
+  }
 
   if (typeof editMessageFn === 'function') {
     session.editRef = (payload) => editMessageFn(sentMsg, payload);

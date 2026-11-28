@@ -1,6 +1,7 @@
 import { FISH_LIST, RARITIES, RARITY_KEYS } from '../data/fish.js';
 import { ITEM_MAP } from '../data/items.js';
 import { runInTransaction } from '../db/database.js';
+import { guildStateKey } from '../db/repositories.js';
 import { getWeatherState } from './weather.js';
 
 const defaultCooldowns = new Map();
@@ -51,7 +52,7 @@ function pickFishForZoneAndRarity(zoneId, weatherId, targetRarity, rng) {
   return pool[Math.floor(rng() * pool.length)];
 }
 
-function applyXp(user, gainedXp) {
+export function applyXp(user, gainedXp) {
   let xp = user.xp + gainedXp;
   let level = user.level;
   let levelUpCoins = 0;
@@ -87,7 +88,7 @@ export function releaseCastingLock(userId) {
  * Quăng cần câu: kiểm tra túi đầy, cooldown, tiêu hao mồi (tự về mồi cơ bản nếu hết),
  * và quyết định ra cá ngay hay kích hoạt mini-game.
  */
-export function castRod({ db, repo, userId, nowMs = Date.now(), rng = Math.random, cooldowns = defaultCooldowns }) {
+export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rng = Math.random, cooldowns = defaultCooldowns }) {
   if (castingLocks.has(userId)) {
     return { ok: false, reason: 'busy' };
   }
@@ -119,9 +120,9 @@ export function castRod({ db, repo, userId, nowMs = Date.now(), rng = Math.rando
       }
     }
 
-    repo.setServerState('last_activity_at', String(nowMs));
+    repo.setServerState(guildStateKey(guildId, 'last_activity_at'), String(nowMs));
 
-    const weatherState = getWeatherState(repo, nowMs);
+    const weatherState = getWeatherState(repo, nowMs, guildId);
     const buffs = repo.getActiveBuffs(userId, nowMs);
     const hasLuckCharm = buffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = buffs.some((b) => b.buff_id === 'buff_speed');
@@ -163,8 +164,7 @@ export function castRod({ db, repo, userId, nowMs = Date.now(), rng = Math.rando
       return { ok: true, type: 'minigame', rolledCatch, totalLuck, baitUsed: bait };
     }
 
-    cooldowns.set(userId, nowMs + cooldownMs);
-    const result = finalizeCatch({ db, repo, userId, rolledCatch, wonMinigame: true, nowMs, rng });
+    const result = finalizeCatch({ db, repo, userId, rolledCatch, wonMinigame: true, nowMs, rng, cooldowns });
     return { ok: true, type: 'instant', rolledCatch, totalLuck, baitUsed: bait, result };
   });
 }

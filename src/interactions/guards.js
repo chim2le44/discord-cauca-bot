@@ -1,11 +1,17 @@
 import { PermissionFlagsBits } from 'discord.js';
+import { guildStateKey } from '../db/repositories.js';
 
 const channelNoticeCooldowns = new Map();
 const NOTICE_THROTTLE_MS = 10_000;
 
-export function isChannelAllowed(repo, channelId) {
-  const allowed = repo.getJsonState('allowed_channels', []);
-  if (!Array.isArray(allowed) || allowed.length === 0) return true;
+export function getAllowedChannels(repo, guildId = '') {
+  const allowed = repo.getJsonState(guildStateKey(guildId, 'allowed_channels'), []);
+  return Array.isArray(allowed) ? allowed : [];
+}
+
+export function isChannelAllowed(repo, channelId, guildId = '') {
+  const allowed = getAllowedChannels(repo, guildId);
+  if (allowed.length === 0) return true;
   return allowed.includes(channelId);
 }
 
@@ -30,4 +36,8 @@ export function isAdminMember(member) {
     member.permissions.has(PermissionFlagsBits.ManageGuild) ||
     member.permissions.has(PermissionFlagsBits.Administrator)
   );
+}
+
+export function isBotOwner(userId, ownerIds) {
+  return Boolean(userId && ownerIds && typeof ownerIds.has === 'function' && ownerIds.has(userId));
 }

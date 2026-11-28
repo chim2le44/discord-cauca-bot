@@ -1,25 +1,15 @@
 import { WEATHERS, WEATHER_MAP, WEATHER_DURATION_MS } from '../data/weather.js';
+import { guildStateKey } from '../db/repositories.js';
+export { getVnDateString } from '../db/database.js';
 
 /**
- * Trả về ngày hiện tại theo múi giờ Việt Nam (Asia/Ho_Chi_Minh, YYYY-MM-DD).
+ * Đọc trạng thái thời tiết (toàn cục) và Giờ Vàng (theo từng server) đã lưu bền vững trong server_state.
  */
-export function getVnDateString(now = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(now);
-}
-
-/**
- * Đọc trạng thái thời tiết và Giờ Vàng đã lưu bền vững trong server_state.
- */
-export function getWeatherState(repo, nowMs = Date.now()) {
+export function getWeatherState(repo, nowMs = Date.now(), guildId = '') {
   const weatherId = repo.getServerState('weather', 'sunny');
   const weather = WEATHER_MAP[weatherId] || WEATHERS[0];
   const nextChangeAt = Number(repo.getServerState('weather_next_change_at', '0')) || 0;
-  const goldenHourUntil = Number(repo.getServerState('golden_hour_until', '0')) || 0;
+  const goldenHourUntil = Number(repo.getServerState(guildStateKey(guildId, 'golden_hour_until'), '0')) || 0;
 
   return {
     weather,
@@ -59,11 +49,12 @@ export function rotateWeatherIfDue(repo, nowMs = Date.now(), rng = Math.random) 
 /**
  * Kích hoạt (hoặc gia hạn) sự kiện Giờ Vàng trong khoảng 5–120 phút.
  */
-export function activateGoldenHour(repo, minutes = 20, nowMs = Date.now()) {
+export function activateGoldenHour(repo, minutes = 20, nowMs = Date.now(), guildId = '') {
   const clamped = Math.min(120, Math.max(5, Math.round(minutes)));
-  const currentUntil = Number(repo.getServerState('golden_hour_until', '0')) || 0;
+  const key = guildStateKey(guildId, 'golden_hour_until');
+  const currentUntil = Number(repo.getServerState(key, '0')) || 0;
   const base = Math.max(nowMs, currentUntil);
   const goldenHourUntil = base + clamped * 60_000;
-  repo.setServerState('golden_hour_until', String(goldenHourUntil));
+  repo.setServerState(key, String(goldenHourUntil));
   return { goldenHourUntil, minutes: clamped };
 }

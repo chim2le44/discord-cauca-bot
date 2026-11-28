@@ -5,9 +5,9 @@ export const DIRECTIONS = [
 ];
 
 const RARITY_CONFIG = {
-  epic: { steps: 3, baseSec: 10 },
-  legendary: { steps: 4, baseSec: 11 },
-  mythic: { steps: 5, baseSec: 12 }
+  epic: { steps: 3, baseSec: 15 },
+  legendary: { steps: 4, baseSec: 16 },
+  mythic: { steps: 5, baseSec: 17 }
 };
 
 /**
@@ -92,23 +92,11 @@ export function createMinigameManager() {
     sessions.delete(userId);
   }
 
-  function cleanupExpired(nowMs = Date.now()) {
-    let cleaned = 0;
-    for (const [uid, s] of sessions.entries()) {
-      if (nowMs > s.expiresAt) {
-        cancelUserSession(uid);
-        cleaned += 1;
-      }
-    }
-    return cleaned;
-  }
-
   return {
     startSession,
     handleButton,
     hasActiveSession,
     getSession,
-    cancelUserSession,
-    cleanupExpired
+    cancelUserSession
   };
 }

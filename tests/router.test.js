@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MessageFlags } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories } from '../src/db/repositories.js';
 import { parsePrefixCommand, handlePrefixMessage } from '../src/commands/prefix/index.js';
 import { handleComponentInteraction } from '../src/interactions/router.js';
+import { executeCastFlow } from '../src/interactions/views.js';
+import { createMinigameManager } from '../src/game/minigame.js';
+import { castRod } from '../src/game/fishing.js';
+import { advanceQuests, getOrGenerateDailyQuests } from '../src/game/quests.js';
 import { handleAdminReward } from '../src/commands/slash/admin.js';
 
 test('parsePrefixCommand ignores normal chat starting with dots and recognizes aliases', () => {
@@ -30,7 +35,7 @@ test('handleComponentInteraction blocks non-owner ephemerally without mutating o
       reply: async (payload) => { replied = payload; }
     }
   );
-  assert.equal(replied.ephemeral, true);
+  assert.equal(replied.flags, MessageFlags.Ephemeral);
   assert.equal(repo.getUser('owner_1').total_caught, 0);
   db.close();
 });
@@ -82,5 +87,127 @@ test('hub:more select menu routes to zone, dex, and top in-place with attachment
     assert.deepEqual(updated.attachments, []);
     assert.ok(updated.components.length >= 1);
   }
+  db.close();
+});
+
+test('executeCastFlow releases castingLocks and cancels minigame when send fails', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const minigameManager = createMinigameManager();
+  repo.getOrCreateUser('u_lock');
+
+  const origRandom = Math.random;
+  Math.random = () => 0.95; // triggers epic minigame
+  try {
+    await assert.rejects(() =>
+      executeCastFlow(
+        { db, repo, minigameManager },
+        {
+          userId: 'u_lock',
+          username: 'Minh',
+          sendFn: async () => {},
+          updateFn: async () => { throw new Error('Unknown interaction'); }
+        }
+      )
+    );
+  } finally {
+    Math.random = origRandom;
+  }
+
+  assert.equal(minigameManager.hasActiveSession('u_lock'), false);
+  const nextCast = castRod({ db, repo, userId: 'u_lock', nowMs: Date.now() + 10_000, rng: () => 0.1 });
+  assert.equal(nextCast.ok, true);
+  db.close();
+});
+
+test('E2E minigame win via router uses deferUpdate+editReply and updates fish and quests', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const minigameManager = createMinigameManager();
+  repo.getOrCreateUser('u_e2e');
+
+  const origRandom = Math.random;
+  Math.random = () => 0.95; // epic -> 3 steps; Math.floor(0.95*3) = 2 -> 'right'
+  try {
+    await executeCastFlow(
+      { db, repo, minigameManager },
+      {
+        userId: 'u_e2e',
+        username: 'Minh',
+        sendFn: async () => {},
+        updateFn: async () => ({ id: 'msg_1' })
+      }
+    );
+  } finally {
+    Math.random = origRandom;
+  }
+
+  assert.equal(minigameManager.hasActiveSession('u_e2e'), true);
+  let updates = 0;
+  let deferred = 0;
+  let edited = null;
+
+  for (let i = 0; i < 3; i += 1) {
+    await handleComponentInteraction(
+      { db, repo, minigameManager },
+      {
+        customId: 'mg:right:u_e2e',
+        user: { id: 'u_e2e', username: 'Minh' },
+        channelId: 'ch1',
+        update: async () => { updates += 1; },
+        deferUpdate: async () => { deferred += 1; },
+        editReply: async (payload) => { edited = payload; }
+      }
+    );
+  }
+
+  assert.equal(updates, 2);
+  assert.equal(deferred, 1);
+  assert.ok(edited && edited.files.length === 1);
+  assert.equal(repo.countBagFish('u_e2e', 0), 1);
+  assert.equal(minigameManager.hasActiveSession('u_e2e'), false);
+  db.close();
+});
+
+test('shop:buy and quest:claim unlock titles immediately', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u_title');
+  repo.updateUser('u_title', { coins: 100_000 });
+
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'shop:buy:rod:u_title',
+      user: { id: 'u_title', username: 'Minh' },
+      channelId: 'ch1',
+      values: ['item:rod_poseidon:1'],
+      update: async () => {},
+      followUp: async () => {}
+    }
+  );
+  assert.ok(repo.listUserTitles('u_title').some((t) => t.title_id === 'title_poseidon'));
+
+  const now = new Date();
+  getOrGenerateDailyQuests(db, repo, 'u_title', now);
+  advanceQuests(db, 'u_title', { type: 'sell', amount: 100_000 }, now);
+  advanceQuests(db, 'u_title', { type: 'catch', rarity: 'rare', amount: 100 }, now);
+  advanceQuests(db, 'u_title', { type: 'chest', amount: 10 }, now);
+  advanceQuests(db, 'u_title', { type: 'aquarium', amount: 10 }, now);
+  repo.updateUser('u_title', { total_earned: 9900 });
+
+  let followMsg = '';
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'quest:claim:u_title',
+      user: { id: 'u_title', username: 'Minh' },
+      channelId: 'ch1',
+      update: async () => {},
+      followUp: async (p) => { followMsg = p.content; }
+    }
+  );
+  assert.ok(followMsg.includes('Lên cấp'));
+  assert.ok(repo.listUserTitles('u_title').some((t) => t.title_id === 'title_rich_10k'));
   db.close();
 });

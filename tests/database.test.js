@@ -11,11 +11,13 @@ test('loadEnv throws friendly Vietnamese error when token missing and allows omi
     () => loadEnv({}),
     (err) => err.message.includes('DISCORD_TOKEN') && err.message.includes('.env')
   );
-  const cfg = loadEnv({ DISCORD_TOKEN: 'test_tok' });
+  const cfg = loadEnv({ DISCORD_TOKEN: 'test_tok', OWNER_IDS: '111, 222' });
   assert.equal(cfg.discordToken, 'test_tok');
   assert.equal(cfg.clientId, '');
   assert.equal(cfg.guildId, '');
   assert.equal(cfg.dbPath, 'data/cauca.db');
+  assert.deepEqual(cfg.ownerIds, ['111', '222']);
+  assert.deepEqual(loadEnv({ DISCORD_TOKEN: 't' }).ownerIds, []);
 });
 
 test('initDatabase creates all 9 tables with WAL and foreign keys enabled', () => {

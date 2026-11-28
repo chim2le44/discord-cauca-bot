@@ -50,11 +50,17 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 ## Phần 4: Thiết Lập Ban Đầu Trong Discord
 
-Sau khi bot đã online trong server, Admin hãy gõ 2 lệnh sau:
+Sau khi bot đã online trong server, Admin hãy gõ các lệnh sau (mỗi server thiết lập riêng biệt, độc lập với nhau):
 1. **Khóa kênh câu cá** (tránh trôi tin nhắn kênh chat chung):
    - `/admin kenh-cau` → chọn `Thêm kênh` → chọn `#kênh-câu-cá`.
 2. **Chọn kênh thông báo Sự Kiện (Giờ Vàng & Boss Server)**:
    - `/admin kenh-sukien` → chọn `#kênh-sự-kiện` (hoặc chung `#kênh-câu-cá`).
+3. **Kiểm tra tình trạng bot bất kỳ lúc nào**:
+   - `/admin trang-thai` → xem uptime, RAM, số server, người chơi, thời tiết và ngày sao lưu gần nhất.
+
+> **Bảo mật & Chống chạy trùng:**
+> - Hai lệnh nhạy cảm `/admin thuong` và `/admin backup` được tự động khóa chỉ cho **Chủ bot** (tài khoản tạo app trên Discord Developer Portal, hoặc khai báo thêm qua `OWNER_IDS=` trong `.env`).
+> - Bot tự tạo khóa tiến trình `data/.cauca.lock` để chặn mở nhầm 2 cửa sổ cùng lúc (tránh lỗi bot trả lời 2 lần).
 
 ---
 
@@ -67,7 +73,6 @@ Sau khi bot đã online trong server, Admin hãy gõ 2 lệnh sau:
 2. Chạy lần lượt:
    ```bash
    npm install --omit=dev
-   npm run deploy
    npm install -g pm2
    pm2 start ecosystem.config.cjs
    pm2 save
@@ -78,7 +83,7 @@ Sau khi bot đã online trong server, Admin hãy gõ 2 lệnh sau:
 docker build -t cauca-bot .
 docker run -d --name cauca-bot --restart unless-stopped --env-file .env -v $(pwd)/data:/app/data cauca-bot
 ```
-*(Nhớ chạy `npm run deploy` 1 lần trước hoặc sau khi cập nhật lệnh `/` mới).*
+*(Bot sẽ tự động đồng bộ lại toàn bộ lệnh `/` ngay khi khởi động).*
 
 ---
 

@@ -1,11 +1,11 @@
-import { AttachmentBuilder, ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import { AttachmentBuilder, ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { BOSSES } from '../../data/bosses.js';
-import { backupDatabase } from '../../db/database.js';
-import { runInTransaction } from '../../db/database.js';
-import { activateGoldenHour } from '../../game/weather.js';
-import { isAdminMember } from '../../interactions/guards.js';
+import { backupDatabase, runInTransaction } from '../../db/database.js';
+import { guildStateKey } from '../../db/repositories.js';
+import { getWeatherState, activateGoldenHour } from '../../game/weather.js';
+import { getAllowedChannels, isAdminMember, isBotOwner } from '../../interactions/guards.js';
 import { buildBossComponents } from '../../ui/components.js';
-import { buildBossEmbed, formatCoins } from '../../ui/embeds.js';
+import { buildBossEmbed, buildStatusEmbed, formatCoins } from '../../ui/embeds.js';
 
 export function handleAdminReward({ db, repo, adminId, targetUserId, amount, reason = 'Sự kiện server' }) {
   return runInTransaction(db, () => {
@@ -26,8 +26,9 @@ export function handleAdminReward({ db, repo, adminId, targetUserId, amount, rea
   });
 }
 
-export async function spawnBossAndSend({ bossManager, bossId, channel }) {
-  const spawn = bossManager.spawnBoss({ bossId, channelId: channel.id });
+export async function spawnBossAndSend({ bossManager, bossId, channel, guildId = '' }) {
+  const gId = guildId || channel?.guildId || '';
+  const spawn = bossManager.spawnBoss({ bossId, channelId: channel.id, guildId: gId });
   if (!spawn.ok) {
     return { ok: false, reason: 'boss_active' };
   }
@@ -39,7 +40,7 @@ export async function spawnBossAndSend({ bossManager, bossId, channel }) {
     spawn.bossState.messageId = msg?.id || null;
     return { ok: true, bossState: spawn.bossState };
   } catch (err) {
-    bossManager.clearBoss();
+    bossManager.clearBoss(gId);
     return { ok: false, reason: 'send_failed', error: err };
   }
 }
@@ -96,86 +97,112 @@ export const data = new SlashCommandBuilder()
       )
   )
   .addSubcommand((sub) =>
+    sub.setName('trang-thai').setDescription('Xem tình trạng hoạt động, RAM và sao lưu của bot')
+  )
+  .addSubcommand((sub) =>
     sub
       .setName('thuong')
-      .setDescription('Cộng hoặc trừ xu cho một người chơi')
+      .setDescription('[Chủ bot] Cộng hoặc trừ xu cho một người chơi')
       .addUserOption((opt) => opt.setName('nguoi_choi').setDescription('Người nhận').setRequired(true))
       .addIntegerOption((opt) => opt.setName('so_xu').setDescription('Số xu (âm để trừ)').setRequired(true))
       .addStringOption((opt) => opt.setName('ly_do').setDescription('Lý do ghi log'))
   )
   .addSubcommand((sub) =>
-    sub.setName('backup').setDescription('Tạo và tải bản sao lưu dữ liệu SQLite ngay lập tức')
+    sub.setName('backup').setDescription('[Chủ bot] Tạo và tải bản sao lưu dữ liệu SQLite ngay lập tức')
   );
 
 export async function execute(ctx, interaction) {
+  if (!interaction.guildId) {
+    return interaction.reply({ content: '⛔ Lệnh `/admin` chỉ dùng được bên trong một server Discord.', flags: MessageFlags.Ephemeral });
+  }
   if (!isAdminMember(interaction.member)) {
-    return interaction.reply({ content: '⛔ Bạn cần quyền **Quản lý Server** để dùng lệnh này.', ephemeral: true });
+    return interaction.reply({ content: '⛔ Bạn cần quyền **Quản lý Server** để dùng lệnh này.', flags: MessageFlags.Ephemeral });
   }
 
+  const guildId = interaction.guildId;
   const sub = interaction.options.getSubcommand();
   const { db, repo, bossManager } = ctx;
 
   if (sub === 'kenh-cau') {
     const action = interaction.options.getString('hanh_dong', true);
     const channel = interaction.options.getChannel('kenh') || interaction.channel;
-    const current = repo.getJsonState('allowed_channels', []);
+    const allowedKey = guildStateKey(guildId, 'allowed_channels');
+    const current = getAllowedChannels(repo, guildId);
 
     if (action === 'danhsach') {
       const text = current.length === 0
-        ? '🌐 Hiện chưa giới hạn kênh — bot hoạt động ở mọi kênh.'
-        : `📍 Các kênh được phép câu:\n${current.map((id) => `• <#${id}>`).join('\n')}`;
-      return interaction.reply({ content: text, ephemeral: true });
+        ? '🌐 Server này chưa giới hạn kênh — bot hoạt động ở mọi kênh.'
+        : `📍 Các kênh được phép câu tại server này:\n${current.map((id) => `• <#${id}>`).join('\n')}`;
+      return interaction.reply({ content: text, flags: MessageFlags.Ephemeral });
     }
     if (action === 'xoa-het') {
-      repo.setJsonState('allowed_channels', []);
-      repo.logAdminAction({ adminId: interaction.user.id, action: 'clear_channels' });
-      return interaction.reply({ content: '✅ Đã mở khóa tất cả kênh — bot dùng được ở mọi nơi.', ephemeral: true });
+      repo.setJsonState(allowedKey, []);
+      repo.logAdminAction({ adminId: interaction.user.id, action: 'clear_channels', detail: `guild:${guildId}` });
+      return interaction.reply({ content: '✅ Đã mở khóa tất cả kênh trong server này.', flags: MessageFlags.Ephemeral });
     }
     if (action === 'them') {
       const next = [...new Set([...current, channel.id])];
-      repo.setJsonState('allowed_channels', next);
-      repo.logAdminAction({ adminId: interaction.user.id, action: 'add_channel', targetId: channel.id });
-      return interaction.reply({ content: `✅ Đã thêm <#${channel.id}> vào danh sách kênh câu cá.`, ephemeral: true });
+      repo.setJsonState(allowedKey, next);
+      repo.logAdminAction({ adminId: interaction.user.id, action: 'add_channel', targetId: channel.id, detail: `guild:${guildId}` });
+      return interaction.reply({ content: `✅ Đã thêm <#${channel.id}> vào danh sách kênh câu cá của server này.`, flags: MessageFlags.Ephemeral });
     }
     const next = current.filter((id) => id !== channel.id);
-    repo.setJsonState('allowed_channels', next);
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'remove_channel', targetId: channel.id });
-    return interaction.reply({ content: `✅ Đã xóa <#${channel.id}> khỏi danh sách kênh câu.`, ephemeral: true });
+    repo.setJsonState(allowedKey, next);
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'remove_channel', targetId: channel.id, detail: `guild:${guildId}` });
+    return interaction.reply({ content: `✅ Đã xóa <#${channel.id}> khỏi danh sách kênh câu của server này.`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'kenh-sukien') {
     const channel = interaction.options.getChannel('kenh', true);
-    repo.setServerState('event_channel_id', channel.id);
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'set_event_channel', targetId: channel.id });
-    return interaction.reply({ content: `✅ Đã đặt <#${channel.id}> làm kênh thông báo Boss & Giờ Vàng.`, ephemeral: true });
+    repo.setServerState(guildStateKey(guildId, 'event_channel_id'), channel.id);
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'set_event_channel', targetId: channel.id, detail: `guild:${guildId}` });
+    return interaction.reply({ content: `✅ Đã đặt <#${channel.id}> làm kênh thông báo Boss & Giờ Vàng riêng cho server này.`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'goi-boss') {
     const bossId = interaction.options.getString('loai');
-    const eventChannelId = repo.getServerState('event_channel_id', '') || interaction.channelId;
+    const eventChannelId = repo.getServerState(guildStateKey(guildId, 'event_channel_id'), '') || interaction.channelId;
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
-    const res = await spawnBossAndSend({ bossManager, bossId, channel: targetChannel });
+    const res = await spawnBossAndSend({ bossManager, bossId, channel: targetChannel, guildId });
     if (!res.ok) {
       const errMsg = res.reason === 'boss_active'
-        ? '⚠️ Hiện đã có một Boss khác đang chiến đấu rồi!'
+        ? '⚠️ Server này hiện đã có một Boss khác đang chiến đấu rồi!'
         : `❌ Không thể gửi thông báo Boss vào <#${targetChannel.id}>. Hãy kiểm tra quyền gửi tin nhắn/nhúng Embed của bot!`;
-      return interaction.reply({ content: errMsg, ephemeral: true });
+      return interaction.reply({ content: errMsg, flags: MessageFlags.Ephemeral });
     }
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: res.bossState.boss.id });
-    return interaction.reply({ content: `✅ Đã triệu hồi **${res.bossState.boss.name}** tại <#${targetChannel.id}>!`, ephemeral: true });
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: `${res.bossState.boss.id} | guild:${guildId}` });
+    return interaction.reply({ content: `✅ Đã triệu hồi **${res.bossState.boss.name}** tại <#${targetChannel.id}>!`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'gio-vang') {
     const minutes = interaction.options.getInteger('phut') ?? 20;
-    activateGoldenHour(repo, minutes);
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'golden_hour', detail: `${minutes} phút` });
-    const eventChannelId = repo.getServerState('event_channel_id', '') || interaction.channelId;
+    activateGoldenHour(repo, minutes, Date.now(), guildId);
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'golden_hour', detail: `${minutes} phút | guild:${guildId}` });
+    const eventChannelId = repo.getServerState(guildStateKey(guildId, 'event_channel_id'), '') || interaction.channelId;
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
     await targetChannel.send(`✨ **GIỜ VÀNG BẮT ĐẦU!** Trong **${minutes} phút** tới: **x2 May Mắn** (tối thiểu +50) & **+25% giá bán cá**!`).catch(() => {});
-    return interaction.reply({ content: `✅ Đã bật Giờ Vàng trong **${minutes} phút**.`, ephemeral: true });
+    return interaction.reply({ content: `✅ Đã bật Giờ Vàng trong **${minutes} phút** cho server này.`, flags: MessageFlags.Ephemeral });
+  }
+
+  if (sub === 'trang-thai') {
+    const stats = repo.getBotStats();
+    const embed = buildStatusEmbed({
+      uptimeMs: Date.now() - (ctx.startedAt || Date.now()),
+      memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      guildCount: interaction.client.guilds.cache.size,
+      userCount: stats.userCount,
+      fishCount: stats.fishCount,
+      weatherState: getWeatherState(repo, Date.now(), guildId),
+      activeBoss: bossManager.getActiveBoss(guildId),
+      lastBackupDate: repo.getServerState('last_backup_date', 'Chưa có')
+    });
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'thuong') {
+    if (!isBotOwner(interaction.user.id, ctx.ownerIds)) {
+      return interaction.reply({ content: '🔒 Chỉ **Chủ bot** mới được phép dùng lệnh thưởng/trừ xu.', flags: MessageFlags.Ephemeral });
+    }
     const target = interaction.options.getUser('nguoi_choi', true);
     const amount = interaction.options.getInteger('so_xu', true);
     const reason = interaction.options.getString('ly_do') || 'Sự kiện server';
@@ -183,17 +210,20 @@ export async function execute(ctx, interaction) {
     const verb = amount >= 0 ? 'thưởng' : 'trừ';
     return interaction.reply({
       content: `✅ Đã ${verb} **${formatCoins(Math.abs(amount))} xu** cho <@${target.id}> (${reason}). Số dư mới: **${formatCoins(res.newBalance)} xu**.`,
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
   if (sub === 'backup') {
-    await interaction.deferReply({ ephemeral: true });
+    if (!isBotOwner(interaction.user.id, ctx.ownerIds)) {
+      return interaction.reply({ content: '🔒 Chỉ **Chủ bot** mới được phép tải file sao lưu cơ sở dữ liệu.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const filePath = await backupDatabase(db, ctx.backupDir || 'data/backups');
     repo.logAdminAction({ adminId: interaction.user.id, action: 'manual_backup', detail: filePath });
     const attachment = new AttachmentBuilder(filePath);
     return interaction.editReply({ content: '💾 Đây là bản sao lưu dữ liệu mới nhất:', files: [attachment] });
   }
 
-  return interaction.reply({ content: 'Lệnh quản trị không hợp lệ.', ephemeral: true });
+  return interaction.reply({ content: 'Lệnh quản trị không hợp lệ.', flags: MessageFlags.Ephemeral });
 }

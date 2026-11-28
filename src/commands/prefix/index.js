@@ -3,7 +3,7 @@ import { ITEM_MAP } from '../../data/items.js';
 import { sellFish } from '../../game/economy.js';
 import { advanceQuests, claimDaily } from '../../game/quests.js';
 import { evaluateAndUnlockTitles } from '../../game/titles.js';
-import { isChannelAllowed, shouldSendChannelNotice } from '../../interactions/guards.js';
+import { getAllowedChannels, isChannelAllowed, shouldSendChannelNotice } from '../../interactions/guards.js';
 import {
   buildAquariumView,
   buildBagView,
@@ -88,9 +88,10 @@ export async function handlePrefixMessage(ctx, message) {
   const parsed = parsePrefixCommand(message.content);
   if (!parsed) return false;
 
-  if (!isChannelAllowed(ctx.repo, message.channelId)) {
+  const guildId = message.guildId || message.guild.id || '';
+  if (!isChannelAllowed(ctx.repo, message.channelId, guildId)) {
     if (shouldSendChannelNotice(message.channelId)) {
-      const allowed = ctx.repo.getJsonState('allowed_channels', []);
+      const allowed = getAllowedChannels(ctx.repo, guildId);
       const list = allowed.map((id) => `<#${id}>`).join(', ');
       const warn = await message.reply(`🚫 Hãy vào kênh câu cá để dùng lệnh nhé: ${list}`).catch(() => null);
       if (warn?.delete) {
@@ -102,16 +103,16 @@ export async function handlePrefixMessage(ctx, message) {
 
   const userId = message.author.id;
   const username = message.member?.displayName || message.author.username;
-  const sendFn = (payload) => message.reply({ ...payload, ephemeral: undefined });
+  const sendFn = (payload) => message.reply({ ...payload, ephemeral: undefined, flags: undefined });
 
   switch (parsed.cmd) {
     case 'f':
-      await executeCastFlow(ctx, { userId, username, sendFn, channel: message.channel });
+      await executeCastFlow(ctx, { userId, username, guildId, sendFn, channel: message.channel });
       return true;
     case 'ban': {
       const arg = (parsed.args[0] || '').toLowerCase();
       if (!arg) {
-        await sendFn(buildSellPromptView(ctx, userId));
+        await sendFn(buildSellPromptView(ctx, userId, guildId));
         return true;
       }
       const scope = RARITY_ALIASES[arg];
@@ -119,7 +120,7 @@ export async function handlePrefixMessage(ctx, message) {
         await sendFn({ content: '⚠️ Cú pháp: `.ban`, `.ban all`, hoặc `.ban <thuong|kha|hiem|suthi|huyenthoai|thanthoai>`.' });
         return true;
       }
-      const res = sellFish({ db: ctx.db, repo: ctx.repo, userId, scope });
+      const res = sellFish({ db: ctx.db, repo: ctx.repo, userId, scope, guildId });
       if (res.soldCount === 0) {
         await sendFn({ content: '📦 Không có con cá nào hợp lệ để bán (cá khóa 🔒 và cá trong bể 🐠 được giữ lại).' });
         return true;
@@ -167,12 +168,16 @@ export async function handlePrefixMessage(ctx, message) {
       await sendFn(buildCraftView(ctx, userId, username));
       return true;
     case 'khu':
-      await sendFn(buildZoneView(ctx, userId));
+      await sendFn(buildZoneView(ctx, userId, guildId));
       return true;
     case 'hoso': {
       const mention = message.mentions?.users?.first();
+      if (mention && mention.bot) {
+        await sendFn({ content: '🤖 Bot không tham gia câu cá đâu!' });
+        return true;
+      }
       const target = mention || message.author;
-      await sendFn(buildProfileHubView(ctx, target.id, target.globalName || target.username, { interactive: target.id === userId }));
+      await sendFn(buildProfileHubView(ctx, target.id, target.globalName || target.username, { interactive: target.id === userId, guildId }));
       return true;
     }
     case 'top':
