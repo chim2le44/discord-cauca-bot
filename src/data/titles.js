@@ -11,7 +11,11 @@ export const TITLES = [
   { id: 'title_boss_legend', name: 'Hộ Vệ Biển Khơi', emoji: '🛡️', requirementText: 'Hạ gục 5 Boss Server', rule: { type: 'user_gte', field: 'boss_kills', value: 5 } },
   { id: 'title_poseidon', name: 'Truyền Nhân Hải Thần', emoji: '🔱', requirementText: 'Sở hữu Cần Hải Thần', rule: { type: 'owns_item', itemId: 'rod_poseidon' } },
   { id: 'title_ao_lang_master', name: 'Thổ Địa Ao Làng', emoji: '🌿', requirementText: 'Hoàn thành 100% Bách khoa Ao Làng', rule: { type: 'zone_dex_complete', zoneId: 'ao_lang' } },
-  { id: 'title_vuc_sau_master', name: 'Chúa Tể Vực Sâu', emoji: '🌑', requirementText: 'Hoàn thành 100% Bách khoa Vực Sâu', rule: { type: 'zone_dex_complete', zoneId: 'vuc_sau' } }
+  { id: 'title_vuc_sau_master', name: 'Chúa Tể Vực Sâu', emoji: '🌑', requirementText: 'Hoàn thành 100% Bách khoa Vực Sâu', rule: { type: 'zone_dex_complete', zoneId: 'vuc_sau' } },
+  { id: 'title_pet_hunter_5', name: 'Thợ Săn Thủy Thú', emoji: '🏹', requirementText: 'Sở hữu cùng lúc 5 Thủy Thú trở lên', rule: { type: 'pet_count_gte', value: 5 } },
+  { id: 'title_pet_legend', name: 'Kẻ Thuần Hóa Huyền Thoại', emoji: '🐲', requirementText: 'Sở hữu Thủy Thú bậc Huyền Thoại hoặc Thần Thoại', rule: { type: 'pet_rarity', rarities: ['legendary', 'mythic'] } },
+  { id: 'title_pet_evo_3', name: 'Bậc Thầy Tiến Hóa', emoji: '🌟', requirementText: 'Tiến hóa 1 Thủy Thú đạt 3 Sao', rule: { type: 'pet_stars_gte', value: 3 } },
+  { id: 'title_arena_elo_1200', name: 'Đấu Sĩ Đại Dương', emoji: '⚔️', requirementText: 'Đạt từ 1,200 ELO tại Đấu Trường', rule: { type: 'arena_elo_gte', value: 1200 } }
 ];
 
 export const TITLE_MAP = Object.fromEntries(TITLES.map((t) => [t.id, t]));

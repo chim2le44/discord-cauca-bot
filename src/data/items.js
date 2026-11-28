@@ -40,7 +40,9 @@ export const BAITS = [
   { id: 'bait_golden_shrimp', slot: 'bait', name: 'Tôm Hùm Vàng', emoji: '🦞', price: 1800, luck: 115, weightBonus: 0.22, isInfinite: false, description: '+115 May Mắn, +22% hệ số cân nặng.' },
   { id: 'bait_dragon_egg', slot: 'bait', name: 'Trứng Rồng Biển', emoji: '🥚', price: 3800, luck: 155, weightBonus: 0.28, isInfinite: false, description: '+155 May Mắn, +28% hệ số cân nặng.' },
   { id: 'bait_pearl', slot: 'bait', name: 'Mồi Ngọc Trai', emoji: '🫧', price: 0, luck: 40, weightBonus: 0.10, isInfinite: false, description: 'Mồi chế tạo: +40 May Mắn, +10% cân nặng.' },
-  { id: 'bait_mythic', slot: 'bait', name: 'Mồi Thần Thoại', emoji: '🔥', price: 0, luck: 80, weightBonus: 0.18, isInfinite: false, description: 'Mồi chế tạo cực phẩm: +80 May Mắn, +18% cân nặng.' }
+  { id: 'bait_mythic', slot: 'bait', name: 'Mồi Thần Thoại', emoji: '🔥', price: 0, luck: 80, weightBonus: 0.18, isInfinite: false, description: 'Mồi chế tạo cực phẩm: +80 May Mắn, +18% cân nặng.' },
+  { id: 'bait_beast', slot: 'bait', name: 'Mồi Dụ Thú Biển', emoji: '🥩', price: 0, luck: 55, weightBonus: 0.14, isInfinite: false, description: 'Mồi săn/đấu trường: +55 May Mắn, +14% cân nặng.' },
+  { id: 'bait_spirit', slot: 'bait', name: 'Mồi Linh Thú', emoji: '✨', price: 0, luck: 110, weightBonus: 0.24, isInfinite: false, description: 'Mồi linh thú quý hiếm: +110 May Mắn, +24% cân nặng.' }
 ];
 
 export const CHESTS = [
