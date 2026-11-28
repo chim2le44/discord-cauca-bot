@@ -8,7 +8,7 @@ import { buyShopItem, equipItem, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY, sellFi
 import { finalizeCatch } from '../game/fishing.js';
 import { advanceQuests, claimCompletedQuests, claimDaily } from '../game/quests.js';
 import { equipTitle, evaluateAndUnlockTitles } from '../game/titles.js';
-import { ASSET_NAMES, createAssetAttachment } from '../ui/assets.js';
+import { ASSET_NAMES, getAssetFiles } from '../ui/assets.js';
 import { buildBossComponents, buildDashboardComponents } from '../ui/components.js';
 import { buildBossEmbed, buildCatchResultEmbed, buildMinigameEmbed, formatCoins, getCatchGifName } from '../ui/embeds.js';
 import { extractOwnerId, isChannelAllowed } from './guards.js';
@@ -105,12 +105,11 @@ async function handleMinigame({ ctx, interaction, action, userId, username }) {
   const userAfter = ctx.repo.getUser(userId);
   const bagCount = ctx.repo.countBagFish(userId, 0);
   const gifName = won ? getCatchGifName(outcome) : ASSET_NAMES.IDLE_GIF;
-  const { attachment } = createAssetAttachment(gifName);
 
   await updateInPlace(interaction, {
     embeds: [buildCatchResultEmbed({ username, outcome, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })],
     components: buildDashboardComponents(userId),
-    files: [attachment]
+    files: getAssetFiles(gifName)
   });
 
   if (won) {

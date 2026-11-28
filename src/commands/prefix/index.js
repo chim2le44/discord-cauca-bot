@@ -3,7 +3,7 @@ import { ITEM_MAP } from '../../data/items.js';
 import { sellFish } from '../../game/economy.js';
 import { advanceQuests, claimDaily } from '../../game/quests.js';
 import { evaluateAndUnlockTitles } from '../../game/titles.js';
-import { getAllowedChannels, isChannelAllowed, shouldSendChannelNotice } from '../../interactions/guards.js';
+import { canUsePrefixInChannel, isChannelAllowed } from '../../interactions/guards.js';
 import {
   buildAfkView,
   buildAquariumView,
@@ -91,15 +91,7 @@ export async function handlePrefixMessage(ctx, message) {
   if (!parsed) return false;
 
   const guildId = message.guildId || message.guild.id || '';
-  if (!isChannelAllowed(ctx.repo, message.channelId, guildId)) {
-    if (shouldSendChannelNotice(message.channelId)) {
-      const allowed = getAllowedChannels(ctx.repo, guildId);
-      const list = allowed.map((id) => `<#${id}>`).join(', ');
-      const warn = await message.reply(`🚫 Hãy vào kênh câu cá để dùng lệnh nhé: ${list}`).catch(() => null);
-      if (warn?.delete) {
-        setTimeout(() => warn.delete().catch(() => {}), 5000).unref?.();
-      }
-    }
+  if (!isChannelAllowed(ctx.repo, message.channelId, guildId) || !canUsePrefixInChannel(message)) {
     return true;
   }
 

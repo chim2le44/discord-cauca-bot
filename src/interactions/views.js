@@ -11,7 +11,7 @@ import { getLeaderboard } from '../game/leaderboard.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
-import { ASSET_NAMES, createAssetAttachment } from '../ui/assets.js';
+import { ASSET_NAMES, getAssetFiles } from '../ui/assets.js';
 import {
   buildAfkEmbed,
   buildAquariumEmbed,
@@ -72,7 +72,6 @@ export function buildDashboardView(ctx, userId, username, guildId = '') {
   const baitQty = ctx.repo.getItemQty(userId, user.equipped_bait);
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   const activeBuffs = ctx.repo.getActiveBuffs(userId, nowMs);
-  const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_GIF);
 
   return {
     embeds: [
@@ -87,7 +86,7 @@ export function buildDashboardView(ctx, userId, username, guildId = '') {
       })
     ],
     components: buildDashboardComponents(userId),
-    files: [attachment]
+    files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
   };
 }
 
@@ -106,7 +105,6 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
   const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs);
   const title = user.active_title ? TITLE_MAP[user.active_title] : null;
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
-  const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_PNG);
 
   return {
     embeds: [
@@ -122,7 +120,7 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
       })
     ],
     components: interactive ? buildProfileHubComponents(userId) : [],
-    files: [attachment]
+    files: getAssetFiles(ASSET_NAMES.IDLE_PNG)
   };
 }
 
@@ -262,7 +260,6 @@ export function buildAfkView(ctx, userId, username, guildId = '', lastReport = n
   const nowMs = Date.now();
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const summary = getAfkSummary(ctx.repo, userId, guildId, nowMs);
-  const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_GIF);
 
   return {
     embeds: [
@@ -278,7 +275,7 @@ export function buildAfkView(ctx, userId, username, guildId = '', lastReport = n
       isActive: summary.isActive,
       hasPending: summary.pendingCatches > 0
     }),
-    files: [attachment]
+    files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
   };
 }
 
@@ -328,11 +325,10 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
     const unlocked = evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     const userAfter = ctx.repo.getUser(userId);
     const bagCount = ctx.repo.countBagFish(userId, 0);
-    const { attachment } = createAssetAttachment(getCatchGifName(cast.result));
     const payload = {
       embeds: [buildCatchResultEmbed({ username, outcome: cast.result, baitUsed: cast.baitUsed, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })],
       components: buildDashboardComponents(userId),
-      files: [attachment]
+      files: getAssetFiles(getCatchGifName(cast.result))
     };
 
     const res = updateFn ? await updateFn(toUpdatePayload(payload)) : await sendFn(payload);
@@ -356,13 +352,12 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
         rolledCatch: expiredSession.rolledCatch,
         wonMinigame: false
       });
-      const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_GIF);
       if (typeof expiredSession.editRef === 'function') {
         await expiredSession.editRef(
           toUpdatePayload({
             embeds: [buildCatchResultEmbed({ username, outcome })],
             components: buildDashboardComponents(userId),
-            files: [attachment]
+            files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
           })
         ).catch(() => {});
       }
@@ -371,11 +366,10 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
 
   let sentMsg;
   try {
-    const { attachment: biteAttachment } = createAssetAttachment(ASSET_NAMES.BITE_GIF);
     const mgPayload = {
       embeds: [buildMinigameEmbed({ username, session, fish: rc.fish })],
       components: buildMinigameComponents(userId),
-      files: [biteAttachment]
+      files: getAssetFiles(ASSET_NAMES.BITE_GIF)
     };
 
     sentMsg = updateFn ? await updateFn(toUpdatePayload(mgPayload)) : await sendFn(mgPayload);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MessageFlags } from 'discord.js';
+import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
-import { createRepositories } from '../src/db/repositories.js';
+import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { parsePrefixCommand, handlePrefixMessage } from '../src/commands/prefix/index.js';
 import { handleComponentInteraction } from '../src/interactions/router.js';
 import { executeCastFlow } from '../src/interactions/views.js';
@@ -124,7 +124,7 @@ test('executeCastFlow releases castingLocks and cancels minigame when send fails
   db.close();
 });
 
-test('E2E minigame win via router uses deferUpdate+editReply and updates fish and quests', async () => {
+test('E2E minigame win via router uses single-hop update in CDN mode and updates fish and quests', async () => {
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
   const minigameManager = createMinigameManager();
@@ -149,7 +149,7 @@ test('E2E minigame win via router uses deferUpdate+editReply and updates fish an
   assert.equal(minigameManager.hasActiveSession('u_e2e'), true);
   let updates = 0;
   let deferred = 0;
-  let edited = null;
+  let lastUpdated = null;
 
   for (let i = 0; i < 3; i += 1) {
     await handleComponentInteraction(
@@ -158,16 +158,17 @@ test('E2E minigame win via router uses deferUpdate+editReply and updates fish an
         customId: 'mg:right:u_e2e',
         user: { id: 'u_e2e', username: 'Minh' },
         channelId: 'ch1',
-        update: async () => { updates += 1; },
+        update: async (payload) => { updates += 1; lastUpdated = payload; },
         deferUpdate: async () => { deferred += 1; },
-        editReply: async (payload) => { edited = payload; }
+        editReply: async () => {}
       }
     );
   }
 
-  assert.equal(updates, 2);
-  assert.equal(deferred, 1);
-  assert.ok(edited && edited.files.length === 1);
+  assert.equal(updates, 3);
+  assert.equal(deferred, 0);
+  assert.equal(lastUpdated.files.length, 0);
+  assert.ok(lastUpdated.embeds[0].data.image.url.startsWith('https://'));
   assert.equal(repo.countBagFish('u_e2e', 0), 1);
   assert.equal(minigameManager.hasActiveSession('u_e2e'), false);
   db.close();
@@ -216,7 +217,7 @@ test('shop:buy and quest:claim unlock titles immediately', async () => {
   db.close();
 });
 
-test('slash commands defer before attaching images and stale boss button clicks are rejected', async () => {
+test('slash commands reply directly without defer in CDN mode, defer in local mode, and reject stale boss clicks', async () => {
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
   const bossManager = createBossManager({ db, repo });
@@ -224,17 +225,39 @@ test('slash commands defer before attaching images and stale boss button clicks 
 
   for (const [name, fn] of [['fish', executeFish], ['afk', executeAfk], ['hoso', executeHoso]]) {
     let deferred = 0;
-    let edited = null;
+    let replied = null;
     await fn(ctx, {
       user: { id: `u_${name}`, username: 'Minh' },
       member: { displayName: 'Minh' },
       guildId: 'g1',
       options: { getUser: () => null },
       deferReply: async () => { deferred += 1; },
-      editReply: async (p) => { edited = p; }
+      reply: async (p) => { replied = p; }
     });
-    assert.equal(deferred, 1, `${name} should deferReply`);
-    assert.ok(edited?.embeds?.length === 1 && edited?.files?.length === 1, `${name} should editReply with embed + file`);
+    assert.equal(deferred, 0, `${name} should reply directly in CDN mode`);
+    assert.equal(replied.files.length, 0);
+    const imgUrl = replied.embeds[0].data.image?.url || replied.embeds[0].data.thumbnail?.url;
+    assert.ok(imgUrl?.startsWith('https://'), `${name} should use CDN image URL`);
+  }
+
+  const prevAssetEnv = process.env.ASSET_BASE_URL;
+  process.env.ASSET_BASE_URL = 'local';
+  try {
+    let localDeferred = 0;
+    let localEdited = null;
+    await executeFish(ctx, {
+      user: { id: 'u_local', username: 'Minh' },
+      member: { displayName: 'Minh' },
+      guildId: 'g1',
+      deferReply: async () => { localDeferred += 1; },
+      editReply: async (p) => { localEdited = p; }
+    });
+    assert.equal(localDeferred, 1);
+    assert.equal(localEdited.files.length, 1);
+    assert.ok(localEdited.embeds[0].data.image.url.startsWith('attachment://'));
+  } finally {
+    if (prevAssetEnv === undefined) delete process.env.ASSET_BASE_URL;
+    else process.env.ASSET_BASE_URL = prevAssetEnv;
   }
 
   let botDeferred = 0;
@@ -262,6 +285,51 @@ test('slash commands defer before attaching images and stale boss button clicks 
   assert.equal(staleReply.flags, MessageFlags.Ephemeral);
   assert.ok(staleReply.content.includes('kết thúc'));
   assert.equal(bossManager.getActiveBoss('g1').hp, spawn.bossState.maxHp);
+
+  db.close();
+});
+
+test('handlePrefixMessage stays completely silent in disallowed channels, threads, and when UseApplicationCommands is denied', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.setJsonState(guildStateKey('g1', 'allowed_channels'), ['fish_ch']);
+
+  let replied = 0;
+  // 1. Wrong channel (or thread whose channelId != fish_ch)
+  const blockedByList = await handlePrefixMessage(
+    { db, repo },
+    {
+      author: { id: 'u_silent', bot: false },
+      guild: { id: 'g1' },
+      guildId: 'g1',
+      channelId: 'thread_or_general',
+      content: '.f',
+      reply: async () => { replied += 1; }
+    }
+  );
+  assert.equal(blockedByList, true);
+  assert.equal(replied, 0);
+  assert.equal(repo.getUser('u_silent'), null);
+
+  // 2. Open DB list in g2, but Discord channel denies UseApplicationCommands
+  const blockedByPerm = await handlePrefixMessage(
+    { db, repo },
+    {
+      author: { id: 'u_silent', bot: false },
+      member: { id: 'u_silent' },
+      guild: { id: 'g2' },
+      guildId: 'g2',
+      channelId: 'general_g2',
+      channel: {
+        permissionsFor: () => ({ has: (flag) => flag !== PermissionFlagsBits.UseApplicationCommands })
+      },
+      content: '.hoso',
+      reply: async () => { replied += 1; }
+    }
+  );
+  assert.equal(blockedByPerm, true);
+  assert.equal(replied, 0);
+  assert.equal(repo.getUser('u_silent'), null);
 
   db.close();
 });

@@ -1,16 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { PermissionFlagsBits } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
-import { createRepositories } from '../src/db/repositories.js';
-import { isChannelAllowed, shouldSendChannelNotice, extractOwnerId, isAdminMember } from '../src/interactions/guards.js';
+import { createRepositories, guildStateKey } from '../src/db/repositories.js';
+import {
+  isChannelAllowed,
+  canUsePrefixInChannel,
+  migrateLegacyAllowedChannels,
+  extractOwnerId,
+  isAdminMember
+} from '../src/interactions/guards.js';
 import { formatCoins, renderProgressBar, buildFishDashboardEmbed } from '../src/ui/embeds.js';
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, getAssetPath } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
 import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
 
-test('channel restriction opens when empty, restricts when configured, and throttles notices 10s', () => {
+test('channel restriction opens when empty, restricts when configured, respects UseApplicationCommands, and migrates legacy channels', async () => {
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
   assert.equal(isChannelAllowed(repo, 'any_ch'), true);
@@ -18,9 +25,34 @@ test('channel restriction opens when empty, restricts when configured, and throt
   assert.equal(isChannelAllowed(repo, 'fish_ch'), true);
   assert.equal(isChannelAllowed(repo, 'general_ch'), false);
 
-  assert.equal(shouldSendChannelNotice('general_ch', 10_000), true);
-  assert.equal(shouldSendChannelNotice('general_ch', 15_000), false);
-  assert.equal(shouldSendChannelNotice('general_ch', 21_000), true);
+  assert.equal(
+    canUsePrefixInChannel({
+      member: { id: 'u1' },
+      channel: { permissionsFor: () => ({ has: (flag) => flag !== PermissionFlagsBits.UseApplicationCommands }) }
+    }),
+    false
+  );
+  assert.equal(
+    canUsePrefixInChannel({
+      member: { id: 'u1' },
+      channel: { permissionsFor: () => ({ has: () => true }) }
+    }),
+    true
+  );
+  assert.equal(canUsePrefixInChannel({}), true);
+
+  repo.setJsonState('allowed_channels', ['ch_g1', 'ch_g2']);
+  const mockClient = {
+    channels: {
+      cache: new Map([['ch_g1', { id: 'ch_g1', guildId: 'guild_1' }]]),
+      fetch: async (id) => (id === 'ch_g2' ? { id: 'ch_g2', guildId: 'guild_2' } : null)
+    }
+  };
+  const migrated = await migrateLegacyAllowedChannels(repo, mockClient);
+  assert.equal(migrated, 2);
+  assert.deepEqual(repo.getJsonState('allowed_channels', []), []);
+  assert.deepEqual(repo.getJsonState(guildStateKey('guild_1', 'allowed_channels'), []), ['ch_g1']);
+  assert.deepEqual(repo.getJsonState(guildStateKey('guild_2', 'allowed_channels'), []), ['ch_g2']);
   db.close();
 });
 
@@ -66,7 +98,9 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   const repo = createRepositories(db);
   const selfView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: true });
   assert.equal(selfView.components.length, 2);
-  assert.equal(selfView.files.length, 1);
+  assert.equal(selfView.files.length, 0);
+  assert.ok(selfView.embeds[0].data.thumbnail.url.startsWith('https://'));
+  assert.ok(selfView.embeds[0].data.thumbnail.url.includes('kafka_idle.png'));
   const otherView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: false });
   assert.equal(otherView.components.length, 0);
 

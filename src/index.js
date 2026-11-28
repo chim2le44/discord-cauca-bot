@@ -11,6 +11,7 @@ import { startSchedulers } from './schedulers/loops.js';
 import { handleSlashCommand, SLASH_COMMANDS } from './commands/slash/index.js';
 import { handlePrefixMessage } from './commands/prefix/index.js';
 import { handleComponentInteraction } from './interactions/router.js';
+import { migrateLegacyAllowedChannels } from './interactions/guards.js';
 import { buildBossComponents } from './ui/components.js';
 import { buildBossEmbed } from './ui/embeds.js';
 
@@ -139,6 +140,10 @@ function main() {
       activities: [{ name: '🎣 /fish • Câu cá giải trí', type: ActivityType.Playing }]
     });
     await resolveOwners(readyClient);
+    const migrated = await migrateLegacyAllowedChannels(repo, readyClient).catch(() => 0);
+    if (migrated > 0) {
+      console.log(`✅ Đã tự chuyển ${migrated} kênh câu cá cũ sang cấu hình theo server.`);
+    }
     await syncSlashCommands(readyClient).catch((err) => {
       console.error('[Deploy Warning] Lỗi đồng bộ lệnh "/":', err.message);
     });

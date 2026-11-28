@@ -7,7 +7,7 @@ import { getCoinsPerHour } from '../game/aquarium.js';
 import { AFK_MAX_DURATION_MS } from '../game/afk.js';
 import { getAquariumUpgradeCost, getBagUpgradeCost, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY } from '../game/economy.js';
 import { QUEST_LABELS } from '../game/quests.js';
-import { ASSET_NAMES } from './assets.js';
+import { ASSET_NAMES, getAssetUrl } from './assets.js';
 
 const THEME = {
   ocean: 0x0ea5e9,
@@ -143,7 +143,7 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
     .setTitle(`🌙 Treo Câu AFK · ${zone.emoji} ${zone.name} (${statusTag})`)
     .setDescription(descLines.join('\n'))
     .addFields(fields)
-    .setImage(`attachment://${ASSET_NAMES.IDLE_GIF}`)
+    .setImage(getAssetUrl(ASSET_NAMES.IDLE_GIF))
     .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)  •  Cá tràn giỏ tự bán` });
 }
 
@@ -187,7 +187,7 @@ export function buildFishDashboardEmbed({ username, user, bagCount, baitQty, wea
       { name: '🪱 Mồi câu', value: baitText, inline: true },
       { name: '🎒 Giỏ cá', value: `**${bagCount}/${user.bag_capacity}** con`, inline: true }
     )
-    .setImage(`attachment://${ASSET_NAMES.IDLE_GIF}`)
+    .setImage(getAssetUrl(ASSET_NAMES.IDLE_GIF))
     .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)` });
 }
 
@@ -202,7 +202,7 @@ export function buildCatchResultEmbed({ username, outcome, baitUsed, newlyUnlock
       .setColor(THEME.muted)
       .setTitle(`💨 Hụt Mất Rồi · ${username}`)
       .setDescription(lines.join('\n'))
-      .setImage(`attachment://${ASSET_NAMES.IDLE_GIF}`)
+      .setImage(getAssetUrl(ASSET_NAMES.IDLE_GIF))
       .setFooter({ text: `${username}  •  Thử nâng cấp dây hoặc lưỡi câu để dễ kéo hơn` });
   }
 
@@ -229,7 +229,7 @@ export function buildCatchResultEmbed({ username, outcome, baitUsed, newlyUnlock
       { name: '💰 Giá gốc', value: `**${formatCoins(row.price)} xu**`, inline: true },
       { name: '✨ Kinh nghiệm', value: `**+${outcome.xpGained} XP**`, inline: true }
     )
-    .setImage(`attachment://${getCatchGifName(outcome)}`);
+    .setImage(getAssetUrl(getCatchGifName(outcome)));
 
   if (notes.length > 0) {
     embed.setDescription(notes.join('\n'));
@@ -263,7 +263,7 @@ export function buildMinigameEmbed({ username, session, fish }) {
       { name: '⏱️ Thời gian còn', value: `**~${secLeft}s**`, inline: true },
       { name: '❌ Số lần sai', value: `**${session.mistakes}/${session.maxMistakes + 1}**`, inline: true }
     )
-    .setImage(`attachment://${ASSET_NAMES.BITE_GIF}`)
+    .setImage(getAssetUrl(ASSET_NAMES.BITE_GIF))
     .setFooter({ text: `${username}  •  Hoàn tất chuỗi phím trước khi hết giờ` });
 }
 
@@ -412,7 +412,7 @@ export function buildProfileEmbed({ username, user, dexCount, totalFishCount, aq
       { name: '🐠 Bể cá', value: `**${aquariumSummary.fishList.length}/${user.aquarium_capacity} ô**\n(+${formatCoins(aquariumSummary.ratePerHour)} xu/h)`, inline: true },
       { name: '📖 Bách khoa', value: `**${dexCount}/${totalFishCount}** loài`, inline: true }
     )
-    .setThumbnail(`attachment://${ASSET_NAMES.IDLE_PNG}`)
+    .setThumbnail(getAssetUrl(ASSET_NAMES.IDLE_PNG))
     .setFooter({ text: `🐟 Đã câu: ${formatCoins(user.total_caught)}  •  ⚔️ Hạ Boss: ${user.boss_kills}  •  🏆 Nặng nhất: ${heaviestText}` });
 }
 

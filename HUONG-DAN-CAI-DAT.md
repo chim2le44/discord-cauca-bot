@@ -20,7 +20,6 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
      - `Send Messages`
      - `Embed Links`
      - `Attach Files`
-     - `Manage Messages` *(để tự xóa thông báo nhắc nhầm kênh sau 5 giây)*
      - `Read Message History`
    - Cuộn xuống cuối trang, bấm **Copy** đường link rồi dán lên trình duyệt để mời bot vào server của bạn.
 
@@ -51,6 +50,7 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 Sau khi bot đã online trong server, Admin hãy gõ các lệnh sau (mỗi server thiết lập riêng biệt, độc lập với nhau):
 1. **Khóa kênh câu cá** (tránh trôi tin nhắn kênh chat chung):
    - `/admin kenh-cau` → chọn `Thêm kênh` → chọn `#kênh-câu-cá`.
+   - *(Lưu ý: Cài đặt **Integrations** của Discord chỉ khóa được lệnh `/`; dùng `/admin kenh-cau` sẽ khóa cả lệnh `/` lẫn lệnh `.` — ngoài các kênh đã chọn bot sẽ im lặng hoàn toàn.)*
 2. **Chọn kênh thông báo Sự Kiện (Giờ Vàng & Boss Server)**:
    - `/admin kenh-sukien` → chọn `#kênh-sự-kiện` (hoặc chung `#kênh-câu-cá`).
 3. **Kiểm tra tình trạng bot bất kỳ lúc nào**:

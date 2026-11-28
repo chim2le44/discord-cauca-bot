@@ -6,12 +6,15 @@ export const data = new SlashCommandBuilder()
   .setDescription('Mở bến câu cá gọn nhẹ với hoạt ảnh Kafka');
 
 export async function execute(ctx, interaction) {
-  await interaction.deferReply();
   const view = buildDashboardView(
     ctx,
     interaction.user.id,
     interaction.member?.displayName || interaction.user.username,
     interaction.guildId || ''
   );
-  await interaction.editReply(view);
+  if (view.files?.length > 0) {
+    await interaction.deferReply();
+    return interaction.editReply(view);
+  }
+  return interaction.reply(view);
 }

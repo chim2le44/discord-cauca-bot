@@ -194,8 +194,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
       values: ['afk'],
       user: { id: 'u1', username: 'Minh' },
       channelId: 'ch1',
-      deferUpdate: async () => {},
-      editReply: async (p) => { hubEdited = p; }
+      update: async (p) => { hubEdited = p; }
     }
   );
   assert.ok(hubEdited.embeds[0].data.title.includes('Treo Câu AFK'));
@@ -209,8 +208,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
       user: { id: 'u1', username: 'Minh' },
       channelId: 'ch1',
       guildId: 'g1',
-      deferUpdate: async () => {},
-      editReply: async (p) => { startEdited = p; }
+      update: async (p) => { startEdited = p; }
     }
   );
   assert.ok(repo.getAfkSession('u1'));
@@ -231,8 +229,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
       user: { id: 'u1', username: 'Minh' },
       channelId: 'ch1',
       guildId: 'g1',
-      deferUpdate: async () => {},
-      editReply: async (p) => { stopEdited = p; }
+      update: async (p) => { stopEdited = p; }
     }
   );
   assert.equal(repo.getAfkSession('u1'), null);
