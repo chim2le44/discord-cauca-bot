@@ -79,6 +79,16 @@ export function createRepositories(db) {
     SELECT key, value FROM server_state
     WHERE (key LIKE 'guild:%:event_channel_id' OR key = 'event_channel_id') AND value != ''
   `);
+  const getAfkSessionStmt = db.prepare('SELECT * FROM user_afk WHERE user_id = ?');
+  const upsertAfkSessionStmt = db.prepare(`
+    INSERT INTO user_afk (user_id, started_at, zone_id, guild_id)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      started_at = excluded.started_at,
+      zone_id = excluded.zone_id,
+      guild_id = excluded.guild_id
+  `);
+  const deleteAfkSessionStmt = db.prepare('DELETE FROM user_afk WHERE user_id = ?');
 
   function getUser(userId) {
     return getUserStmt.get(userId) || null;
@@ -244,6 +254,20 @@ export function createRepositories(db) {
     };
   }
 
+  function getAfkSession(userId) {
+    return getAfkSessionStmt.get(userId) || null;
+  }
+
+  function upsertAfkSession(userId, { startedAt, zoneId, guildId = '' }) {
+    upsertAfkSessionStmt.run(userId, startedAt, zoneId, guildId);
+    return getAfkSession(userId);
+  }
+
+  function deleteAfkSession(userId) {
+    const res = deleteAfkSessionStmt.run(userId);
+    return res.changes > 0;
+  }
+
   return {
     getUser,
     getOrCreateUser,
@@ -270,6 +294,9 @@ export function createRepositories(db) {
     setJsonState,
     logAdminAction,
     listGuildEventChannels,
-    getBotStats
+    getBotStats,
+    getAfkSession,
+    upsertAfkSession,
+    deleteAfkSession
   };
 }

@@ -5,6 +5,7 @@ import { advanceQuests, claimDaily } from '../../game/quests.js';
 import { evaluateAndUnlockTitles } from '../../game/titles.js';
 import { getAllowedChannels, isChannelAllowed, shouldSendChannelNotice } from '../../interactions/guards.js';
 import {
+  buildAfkView,
   buildAquariumView,
   buildBagView,
   buildChestView,
@@ -24,6 +25,7 @@ import { formatCoins } from '../../ui/embeds.js';
 const ALIAS_MAP = {
   f: 'f',
   cau: 'f',
+  afk: 'afk',
   ban: 'ban',
   sell: 'ban',
   tui: 'tui',
@@ -108,6 +110,9 @@ export async function handlePrefixMessage(ctx, message) {
   switch (parsed.cmd) {
     case 'f':
       await executeCastFlow(ctx, { userId, username, guildId, sendFn, channel: message.channel });
+      return true;
+    case 'afk':
+      await sendFn(buildAfkView(ctx, userId, username, guildId));
       return true;
     case 'ban': {
       const arg = (parsed.args[0] || '').toLowerCase();

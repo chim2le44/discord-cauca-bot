@@ -80,6 +80,10 @@ export function getCastCooldownMs(rod, hasSpeedBuff) {
   return Math.max(1500, 4000 - (rod?.cooldownReductionMs || 0) - (hasSpeedBuff ? 1000 : 0));
 }
 
+export function isCastingLocked(userId) {
+  return castingLocks.has(userId);
+}
+
 export function releaseCastingLock(userId) {
   castingLocks.delete(userId);
 }
@@ -100,6 +104,10 @@ export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rn
 
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
+    const afkSession = repo.getAfkSession?.(userId);
+    if (afkSession) {
+      return { ok: false, reason: 'afk_active', afkSession };
+    }
     const bagCount = repo.countBagFish(userId, 0);
     if (bagCount >= user.bag_capacity) {
       return { ok: false, reason: 'bag_full', bagCount, bagCapacity: user.bag_capacity };

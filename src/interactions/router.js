@@ -2,6 +2,7 @@ import { MessageFlags } from 'discord.js';
 import { FISH_MAP } from '../data/fish.js';
 import { ITEM_MAP } from '../data/items.js';
 import { addFishToAquarium, claimAquariumCoins, removeFishFromAquarium } from '../game/aquarium.js';
+import { settleAfk, startAfk } from '../game/afk.js';
 import { craftRecipe, openChest } from '../game/crafting.js';
 import { buyShopItem, equipItem, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY, sellFish, switchOrUnlockZone, toggleLockFish, upgradeAquarium, upgradeBag } from '../game/economy.js';
 import { finalizeCatch } from '../game/fishing.js';
@@ -13,6 +14,7 @@ import { buildBossEmbed, buildCatchResultEmbed, buildMinigameEmbed, formatCoins,
 import { extractOwnerId, isChannelAllowed } from './guards.js';
 import {
   broadcastRareCatchIfNeeded,
+  buildAfkView,
   buildAquariumView,
   buildBagView,
   buildChestView,
@@ -30,8 +32,6 @@ import {
   executeCastFlow,
   toUpdatePayload
 } from './views.js';
-
-const bossEditTimestamps = new Map();
 
 async function updateInPlace(interaction, view) {
   const payload = toUpdatePayload(view);
@@ -69,6 +69,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
   if (action === 'more') {
     const choice = interaction.values[0];
     if (choice === 'zone') return updateInPlace(interaction, buildZoneView(ctx, userId, guildId));
+    if (choice === 'afk') return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
     if (choice === 'quest') return updateInPlace(interaction, buildQuestView(ctx, userId, username));
     if (choice === 'chest') return updateInPlace(interaction, buildChestView(ctx, userId, username));
     if (choice === 'dex') return updateInPlace(interaction, buildDexView(ctx, userId, username));
@@ -252,9 +253,11 @@ async function handleCraft({ ctx, interaction, action, parts, userId, username }
   const res = craftRecipe({ db: ctx.db, repo: ctx.repo, userId, recipeId });
   await updateInPlace(interaction, buildCraftView(ctx, userId, username));
   if (!res.ok) {
-    const errMsg = res.reason === 'insufficient_coins'
-      ? `💸 Không đủ xu (cần ${formatCoins(res.needed)} xu).`
-      : `🪵 Thiếu nguyên liệu **${ITEM_MAP[res.missingItemId]?.name || ''}**!`;
+    const errMsg = res.reason === 'buff_capped'
+      ? '⏳ Buff này đã đạt thời gian cộng dồn tối đa (3 giờ) rồi!'
+      : res.reason === 'insufficient_coins'
+        ? `💸 Không đủ xu (cần ${formatCoins(res.needed)} xu).`
+        : `🪵 Thiếu nguyên liệu **${ITEM_MAP[res.missingItemId]?.name || ''}**!`;
     return interaction.followUp({ content: errMsg, flags: MessageFlags.Ephemeral });
   }
   return interaction.followUp({ content: `🛠️ Chế tạo thành công **${res.recipe.emoji} ${res.recipe.name}**!`, flags: MessageFlags.Ephemeral });
@@ -333,7 +336,6 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
       return interaction.reply({ content: `⏱️ Chờ **${(res.remainingMs / 1000).toFixed(1)}s** rồi kéo tiếp!`, flags: MessageFlags.Ephemeral });
     }
     if (res.reason === 'expired' && res.timeoutResult) {
-      bossEditTimestamps.delete(interaction.message?.id);
       await interaction.update({
         embeds: [buildBossEmbed({ bossState: res.timeoutResult.bossState, ended: true, defeated: false, payouts: res.timeoutResult.payouts })],
         components: buildBossComponents(true)
@@ -344,7 +346,6 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   }
 
   if (res.defeated) {
-    bossEditTimestamps.delete(interaction.message?.id);
     for (const p of res.payouts) {
       evaluateAndUnlockTitles(ctx.db, ctx.repo, p.userId);
     }
@@ -359,9 +360,9 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   }
 
   const nowMs = Date.now();
-  const lastEdit = bossEditTimestamps.get(interaction.message?.id) || 0;
+  const lastEdit = res.bossState.lastEditAt || 0;
   if (nowMs - lastEdit >= 1500 && interaction.message?.edit) {
-    bossEditTimestamps.set(interaction.message.id, nowMs);
+    res.bossState.lastEditAt = nowMs;
     await interaction.update({
       embeds: [buildBossEmbed({ bossState: res.bossState })],
       components: buildBossComponents(false)
@@ -374,9 +375,59 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   }
 }
 
+async function handleAfk({ ctx, interaction, action, userId, username, guildId }) {
+  if (action === 'home' || action === 'refresh') {
+    return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+  }
+  if (action === 'start') {
+    const res = startAfk({ db: ctx.db, repo: ctx.repo, userId, guildId });
+    if (!res.ok) {
+      const msg = res.reason === 'busy_minigame'
+        ? '⏳ Bạn đang kéo cá ở mini-game, hãy hoàn tất trước khi bật AFK nhé!'
+        : '🌙 Phiên AFK của bạn đang chạy rồi!';
+      return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+    }
+    return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+  }
+  if (action === 'claim' || action === 'stop') {
+    const keepRunning = action === 'claim';
+    const res = settleAfk({ db: ctx.db, repo: ctx.repo, userId, guildId, keepRunning });
+    if (!res.ok) {
+      if (res.reason === 'nothing_to_claim') {
+        const secLeft = Math.max(1, Math.ceil((res.nextCatchInMs || 1000) / 1000));
+        return interaction.reply({
+          content: `⏳ Chưa đủ 1 chu kỳ để thu hoạch — đợi thêm **${secLeft}s** nữa nhé!`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      return interaction.reply({ content: '💤 Bạn chưa bật phiên AFK nào.', flags: MessageFlags.Ephemeral });
+    }
+
+    let unlocked = [];
+    if (res.totalCaught > 0) {
+      const nowDate = new Date();
+      for (const [rarity, count] of Object.entries(res.rarityCounts || {})) {
+        if (count > 0) {
+          advanceQuests(ctx.db, userId, { type: 'catch', rarity, amount: count }, nowDate, ctx.repo);
+        }
+      }
+      if (res.autoSoldCoins > 0) {
+        advanceQuests(ctx.db, userId, { type: 'sell', amount: res.autoSoldCoins }, nowDate, ctx.repo);
+      }
+      unlocked = evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
+    }
+
+    return updateInPlace(
+      interaction,
+      buildAfkView(ctx, userId, username, guildId, { ...res, newlyUnlockedTitles: unlocked })
+    );
+  }
+}
+
 const NS_HANDLERS = {
   fish: handleFish,
   hub: handleHub,
+  afk: handleAfk,
   mg: handleMinigame,
   bag: handleBag,
   sell: handleSell,

@@ -1,0 +1,272 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MessageFlags } from 'discord.js';
+import { initDatabase } from '../src/db/database.js';
+import { createRepositories } from '../src/db/repositories.js';
+import { parsePrefixCommand, handlePrefixMessage } from '../src/commands/prefix/index.js';
+import { handleComponentInteraction } from '../src/interactions/router.js';
+import { buildAfkView, executeCastFlow } from '../src/interactions/views.js';
+import { castRod, releaseCastingLock } from '../src/game/fishing.js';
+import { AFK_MAX_DURATION_MS, computeAfkRarityWeights, getAfkIntervalMs, getAfkSummary, settleAfk, startAfk } from '../src/game/afk.js';
+import { activateGoldenHour } from '../src/game/weather.js';
+import { ASSET_NAMES } from '../src/ui/assets.js';
+
+test('getAfkIntervalMs scales with rod tier and speed buff and caps rarity weights at epic', () => {
+  assert.equal(getAfkIntervalMs({ tier: 1 }, false), 180_000);
+  assert.equal(getAfkIntervalMs({ tier: 9 }, false), 100_000);
+  assert.equal(getAfkIntervalMs({ tier: 9 }, true), 85_000);
+
+  const weights = computeAfkRarityWeights(250);
+  assert.deepEqual(Object.keys(weights), ['common', 'uncommon', 'rare', 'epic']);
+  assert.equal(weights.legendary, undefined);
+  assert.equal(weights.mythic, undefined);
+});
+
+test('startAfk, getAfkSummary 8h cap, manual cast lock, and minigame lock mutual exclusion', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const t0 = 1_700_000_000_000;
+
+  const idleView = buildAfkView({ db, repo }, 'u1', 'Minh', 'g1');
+  assert.ok(idleView.embeds[0].data.image.url.includes(ASSET_NAMES.IDLE_GIF));
+  assert.equal(idleView.embeds[0].data.fields.length, 6);
+  assert.equal(idleView.components[0].components[0].data.custom_id, 'afk:start:u1');
+
+  const s1 = startAfk({ db, repo, userId: 'u1', guildId: 'g1', nowMs: t0 });
+  assert.equal(s1.ok, true);
+
+  const dup = startAfk({ db, repo, userId: 'u1', guildId: 'g1', nowMs: t0 + 1000 });
+  assert.equal(dup.ok, false);
+  assert.equal(dup.reason, 'already_active');
+
+  // Manual cast is blocked while AFK is active
+  const castBlocked = castRod({ db, repo, userId: 'u1', guildId: 'g1', nowMs: t0 + 5000 });
+  assert.equal(castBlocked.ok, false);
+  assert.equal(castBlocked.reason, 'afk_active');
+
+  let blockedReply = null;
+  await executeCastFlow(
+    { db, repo },
+    {
+      userId: 'u1',
+      username: 'Minh',
+      guildId: 'g1',
+      sendFn: async (p) => { blockedReply = p; }
+    }
+  );
+  assert.equal(blockedReply.flags, MessageFlags.Ephemeral);
+  assert.equal(blockedReply.components[0].components[0].data.custom_id, 'afk:home:u1');
+
+  // Summary caps elapsed time at 8h
+  const sum = getAfkSummary(repo, 'u1', 'g1', t0 + AFK_MAX_DURATION_MS + 3600_000);
+  assert.equal(sum.isActive, true);
+  assert.equal(sum.isCapped, true);
+  assert.equal(sum.cappedElapsedMs, AFK_MAX_DURATION_MS);
+  assert.equal(sum.remainingMs, 0);
+  assert.equal(sum.pendingCatches, Math.floor(AFK_MAX_DURATION_MS / 180_000));
+
+  // Reverse mutual exclusion: active minigame lock blocks startAfk
+  const cooldowns = new Map();
+  let triggeredLock = false;
+  try {
+    repo.updateUser('u2', { equipped_rod: 'rod_celestial' });
+    for (let k = 0; k < 20; k += 1) {
+      const c = castRod({ db, repo, userId: 'u2', nowMs: t0 + k * 10_000, rng: () => 0.99999, cooldowns });
+      if (c.ok && c.type === 'minigame') {
+        triggeredLock = true;
+        break;
+      }
+    }
+    assert.equal(triggeredLock, true);
+    const blockedStart = startAfk({ db, repo, userId: 'u2', nowMs: t0 + 300_000 });
+    assert.equal(blockedStart.ok, false);
+    assert.equal(blockedStart.reason, 'busy_minigame');
+  } finally {
+    releaseCastingLock('u2');
+  }
+
+  db.close();
+});
+
+test('settleAfk keeps remainder on keepRunning=true, auto-sells overflow, caps at epic, and stops cleanly', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const t0 = 1_700_000_000_000;
+
+  repo.getOrCreateUser('u1', t0);
+  repo.updateUser('u1', { bag_capacity: 4 });
+  startAfk({ db, repo, userId: 'u1', nowMs: t0 });
+
+  // Under 1 cycle -> keepRunning=true refuses, keepRunning=false stops with 0 fish
+  const tooEarly = settleAfk({ db, repo, userId: 'u1', keepRunning: true, nowMs: t0 + 60_000 });
+  assert.equal(tooEarly.ok, false);
+  assert.equal(tooEarly.reason, 'nothing_to_claim');
+
+  // 2 cycles + 50s remainder -> keepRunning=true preserves the 50s remainder
+  let step = 0;
+  const detRng = () => {
+    step = (step + 1) % 10;
+    return step === 0 ? 0.999 : step * 0.095;
+  };
+  const claimKeep = settleAfk({
+    db,
+    repo,
+    userId: 'u1',
+    keepRunning: true,
+    nowMs: t0 + 2 * 180_000 + 50_000,
+    rng: detRng
+  });
+  assert.equal(claimKeep.ok, true);
+  assert.equal(claimKeep.stopped, false);
+  assert.equal(claimKeep.totalCaught, 2);
+  assert.equal(claimKeep.storedCount, 2);
+  assert.equal(claimKeep.autoSoldCount, 0);
+  const keptSession = repo.getAfkSession('u1');
+  assert.ok(keptSession);
+  assert.equal(keptSession.started_at, t0 + 2 * 180_000);
+
+  // Next 5 cycles: bag has 2/4 occupied -> 2 stored + 3 auto-sold, then stopped
+  const claimStop = settleAfk({
+    db,
+    repo,
+    userId: 'u1',
+    keepRunning: false,
+    nowMs: keptSession.started_at + 5 * 180_000,
+    rng: () => 0.999
+  });
+  assert.equal(claimStop.ok, true);
+  assert.equal(claimStop.stopped, true);
+  assert.equal(claimStop.totalCaught, 5);
+  assert.equal(claimStop.storedCount, 2);
+  assert.equal(claimStop.autoSoldCount, 3);
+  assert.ok(claimStop.autoSoldCoins > 0);
+  assert.ok(claimStop.xpGained > 0);
+  assert.equal(repo.getAfkSession('u1'), null);
+
+  // Bag never has legendary or mythic from AFK
+  const bag = repo.listBagFish('u1', { limit: 50, offset: 0, inAquarium: 0 });
+  assert.equal(bag.length, 4);
+  assert.ok(bag.every((f) => ['common', 'uncommon', 'rare', 'epic'].includes(f.rarity)));
+  assert.equal(repo.getUser('u1').total_caught, 7);
+  assert.ok(repo.listUserDex('u1').length > 0);
+
+  // Stopping before 1st cycle completes cleanly with 0 catches
+  startAfk({ db, repo, userId: 'u1', nowMs: t0 + 2_000_000 });
+  const earlyStop = settleAfk({ db, repo, userId: 'u1', keepRunning: false, nowMs: t0 + 2_030_000 });
+  assert.equal(earlyStop.ok, true);
+  assert.equal(earlyStop.stopped, true);
+  assert.equal(earlyStop.totalCaught, 0);
+  assert.equal(repo.getAfkSession('u1'), null);
+
+  db.close();
+});
+
+test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u1');
+
+  assert.deepEqual(parsePrefixCommand('.afk'), { cmd: 'afk', args: [] });
+
+  let prefixReply = null;
+  const handled = await handlePrefixMessage(
+    { db, repo },
+    {
+      author: { id: 'u1', username: 'Minh', bot: false },
+      member: { displayName: 'Minh' },
+      guild: { id: 'g1' },
+      guildId: 'g1',
+      channelId: 'ch1',
+      content: '.afk',
+      reply: async (p) => { prefixReply = p; }
+    }
+  );
+  assert.equal(handled, true);
+  assert.ok(prefixReply.embeds[0].data.title.includes('Treo Câu AFK'));
+  assert.ok(prefixReply.embeds[0].data.image.url.includes(ASSET_NAMES.IDLE_GIF));
+
+  // hub:more -> afk
+  let hubEdited = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'hub:more:u1',
+      values: ['afk'],
+      user: { id: 'u1', username: 'Minh' },
+      channelId: 'ch1',
+      deferUpdate: async () => {},
+      editReply: async (p) => { hubEdited = p; }
+    }
+  );
+  assert.ok(hubEdited.embeds[0].data.title.includes('Treo Câu AFK'));
+
+  // afk:start:u1 -> starts session
+  let startEdited = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'afk:start:u1',
+      user: { id: 'u1', username: 'Minh' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      deferUpdate: async () => {},
+      editReply: async (p) => { startEdited = p; }
+    }
+  );
+  assert.ok(repo.getAfkSession('u1'));
+  assert.ok(startEdited.embeds[0].data.title.includes('Đang treo máy'));
+
+  // Rewind started_at by 10 minutes so afk:stop settles real catches via router
+  repo.upsertAfkSession('u1', {
+    startedAt: Date.now() - 600_000,
+    zoneId: 'ao_lang',
+    guildId: 'g1'
+  });
+
+  let stopEdited = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'afk:stop:u1',
+      user: { id: 'u1', username: 'Minh' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      deferUpdate: async () => {},
+      editReply: async (p) => { stopEdited = p; }
+    }
+  );
+  assert.equal(repo.getAfkSession('u1'), null);
+  assert.ok(stopEdited.embeds[0].data.description.includes('Đã dừng & thu hoạch AFK'));
+  assert.ok(repo.getUser('u1').total_caught >= 3);
+
+  db.close();
+});
+
+test('getAfkSummary and settleAfk consistently use session guildId for Golden Hour', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const t0 = 1_700_000_000_000;
+
+  repo.getOrCreateUser('u_cross', t0);
+  repo.updateUser('u_cross', { bag_capacity: 0 });
+  activateGoldenHour(repo, 30, t0, 'guild_B');
+
+  startAfk({ db, repo, userId: 'u_cross', guildId: 'guild_A', nowMs: t0 });
+  const summary = getAfkSummary(repo, 'u_cross', 'guild_B', t0 + 180_000);
+  assert.equal(summary.weatherState.isGoldenHour, false);
+  assert.equal(summary.sellMultiplier, 1.1);
+
+  const settled = settleAfk({
+    db,
+    repo,
+    userId: 'u_cross',
+    guildId: 'guild_B',
+    keepRunning: false,
+    nowMs: t0 + 180_000,
+    rng: () => 0.1
+  });
+  assert.equal(settled.ok, true);
+  assert.equal(settled.sellMultiplier, 1.1);
+
+  db.close();
+});

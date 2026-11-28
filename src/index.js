@@ -17,6 +17,7 @@ import { buildBossEmbed } from './ui/embeds.js';
 function main() {
   const env = loadEnv();
   const lock = acquireProcessLock(env.dbPath);
+  process.on('exit', () => lock.release());
   const db = initDatabase(env.dbPath);
   const repo = createRepositories(db);
   rotateWeatherIfDue(repo);

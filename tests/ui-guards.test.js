@@ -24,10 +24,10 @@ test('channel restriction opens when empty, restricts when configured, and throt
   db.close();
 });
 
-test('slash commands are reduced to 3 and all 5 Kafka assets exist locally', () => {
+test('slash commands include fish, hoso, afk, admin and all 5 Kafka assets exist locally', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map((c) => c.name),
-    ['fish', 'hoso', 'admin']
+    ['fish', 'hoso', 'afk', 'admin']
   );
   for (const fileName of Object.values(ASSET_NAMES)) {
     assert.ok(fs.existsSync(getAssetPath(fileName)), `missing asset ${fileName}`);

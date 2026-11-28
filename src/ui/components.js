@@ -39,6 +39,7 @@ export function buildProfileHubComponents(ownerId) {
       .setPlaceholder('📂 Mở thêm tính năng...')
       .addOptions([
         { label: 'Khu vực & Thời tiết', description: 'Đổi bến câu, mở khóa vùng mới & xem thời tiết', value: 'zone', emoji: '🗺️' },
+        { label: 'Treo câu AFK', description: 'Treo máy tự câu & xem chỉ số AFK (tối đa 8 giờ)', value: 'afk', emoji: '🌙' },
         { label: 'Nhiệm vụ & Điểm danh', description: 'Nhận quà điểm danh ngày & 3 nhiệm vụ', value: 'quest', emoji: '📜' },
         { label: 'Rương & Chế tạo', description: 'Mở rương kho báu & ghép nguyên liệu', value: 'chest', emoji: '📦' },
         { label: 'Bách khoa cá', description: 'Xem các loài đã sưu tầm & kỷ lục', value: 'dex', emoji: '📖' },
@@ -377,6 +378,34 @@ export function buildBossComponents(disabled = false) {
         .setEmoji('⚔️')
         .setStyle(ButtonStyle.Danger)
         .setDisabled(disabled)
+    )
+  ];
+}
+
+export function buildAfkComponents(ownerId, { isActive, hasPending }) {
+  if (!isActive) {
+    return [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`afk:start:${ownerId}`).setLabel('Bắt đầu AFK').setEmoji('🌙').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`fish:home:${ownerId}`).setLabel('Đi câu').setEmoji('🎣').setStyle(ButtonStyle.Secondary),
+        backToHubButton(ownerId)
+      )
+    ];
+  }
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`afk:refresh:${ownerId}`).setLabel('Làm mới').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`afk:claim:${ownerId}`).setLabel('Thu hoạch & Treo tiếp').setEmoji('💰').setStyle(ButtonStyle.Success).setDisabled(!hasPending),
+      new ButtonBuilder().setCustomId(`afk:stop:${ownerId}`).setLabel('Dừng & Thu hoạch').setEmoji('🛑').setStyle(ButtonStyle.Danger),
+      backToHubButton(ownerId)
+    )
+  ];
+}
+
+export function buildAfkBlockedComponents(ownerId) {
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`afk:home:${ownerId}`).setLabel('Mở bảng AFK').setEmoji('🌙').setStyle(ButtonStyle.Primary)
     )
   ];
 }

@@ -110,6 +110,13 @@ CREATE TABLE IF NOT EXISTS admin_logs (
   detail TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_afk (
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  zone_id TEXT NOT NULL,
+  guild_id TEXT NOT NULL DEFAULT ''
+);
 `;
 
 /**

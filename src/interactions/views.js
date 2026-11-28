@@ -3,6 +3,7 @@ import { FISH_LIST, RARITIES } from '../data/fish.js';
 import { CHESTS, ITEM_MAP } from '../data/items.js';
 import { TITLE_MAP, TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
+import { getAfkSummary } from '../game/afk.js';
 import { getAquariumSummary } from '../game/aquarium.js';
 import { getSellEstimate } from '../game/economy.js';
 import { castRod, finalizeCatch, releaseCastingLock, xpToNextLevel } from '../game/fishing.js';
@@ -12,6 +13,7 @@ import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
 import { ASSET_NAMES, createAssetAttachment } from '../ui/assets.js';
 import {
+  buildAfkEmbed,
   buildAquariumEmbed,
   buildBagEmbed,
   buildCatchResultEmbed,
@@ -32,6 +34,8 @@ import {
   getCatchGifName
 } from '../ui/embeds.js';
 import {
+  buildAfkBlockedComponents,
+  buildAfkComponents,
   buildAquariumComponents,
   buildBagComponents,
   buildChestComponents,
@@ -254,6 +258,30 @@ export function buildHelpView() {
   return { embeds: [buildHelpEmbed()] };
 }
 
+export function buildAfkView(ctx, userId, username, guildId = '', lastReport = null) {
+  const nowMs = Date.now();
+  const user = ctx.repo.getOrCreateUser(userId, nowMs);
+  const summary = getAfkSummary(ctx.repo, userId, guildId, nowMs);
+  const { attachment } = createAssetAttachment(ASSET_NAMES.IDLE_GIF);
+
+  return {
+    embeds: [
+      buildAfkEmbed({
+        username,
+        user,
+        summary,
+        xpNeeded: xpToNextLevel(user.level),
+        lastReport
+      })
+    ],
+    components: buildAfkComponents(userId, {
+      isActive: summary.isActive,
+      hasPending: summary.pendingCatches > 0
+    }),
+    files: [attachment]
+  };
+}
+
 export async function broadcastRareCatchIfNeeded(channel, username, outcome) {
   if (!channel?.send || !outcome?.caught) return;
   const r = outcome.fish?.rarity;
@@ -271,6 +299,13 @@ export async function broadcastRareCatchIfNeeded(channel, username, outcome) {
 export async function executeCastFlow(ctx, { userId, username, guildId = '', sendFn, updateFn = null, editMessageFn, channel = null }) {
   const cast = castRod({ db: ctx.db, repo: ctx.repo, userId, guildId });
   if (!cast.ok) {
+    if (cast.reason === 'afk_active') {
+      return sendFn({
+        content: '🌙 Bạn đang trong phiên **Treo câu AFK**! Hãy bấm nút bên dưới để mở bảng AFK và dừng trước khi câu tay nhé:',
+        components: buildAfkBlockedComponents(userId),
+        flags: MessageFlags.Ephemeral
+      });
+    }
     if (cast.reason === 'busy') {
       return sendFn({ content: '⏳ Bạn đang kéo một con cá khác, hãy hoàn tất trước đã!', flags: MessageFlags.Ephemeral });
     }

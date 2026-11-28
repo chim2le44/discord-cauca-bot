@@ -20,14 +20,14 @@ test('loadEnv throws friendly Vietnamese error when token missing and allows omi
   assert.deepEqual(loadEnv({ DISCORD_TOKEN: 't' }).ownerIds, []);
 });
 
-test('initDatabase creates all 9 tables with WAL and foreign keys enabled', () => {
+test('initDatabase creates all 10 tables with WAL and foreign keys enabled', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cauca-db-'));
   const dbPath = path.join(tmpDir, 'cauca.db');
   const db = initDatabase(dbPath);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
   for (const name of [
     'users', 'inventory_fish', 'user_items', 'user_buffs',
-    'user_dex', 'user_titles', 'user_quests', 'server_state', 'admin_logs'
+    'user_dex', 'user_titles', 'user_quests', 'server_state', 'admin_logs', 'user_afk'
   ]) {
     assert.ok(tables.includes(name), `missing table ${name}`);
   }

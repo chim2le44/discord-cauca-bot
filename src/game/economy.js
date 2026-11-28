@@ -50,11 +50,11 @@ export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs 
 
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
-    const rows = scope === 'all'
-      ? db.prepare('SELECT id, price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').all(userId)
-      : db.prepare('SELECT id, price FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').all(userId, scope);
+    const stats = scope === 'all'
+      ? db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').get(userId)
+      : db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').get(userId, scope);
 
-    if (rows.length === 0) {
+    if (!stats || stats.cnt === 0) {
       return { ok: true, soldCount: 0, totalCoins: 0, multiplier: 1, newBalance: user.coins };
     }
 
@@ -63,19 +63,15 @@ export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs 
     const goldenBonus = weatherState.isGoldenHour ? 0.25 : 0;
     const multiplier = Number((1 + sunnyBonus + goldenBonus).toFixed(2));
 
-    const placeholders = rows.map(() => '?').join(', ');
-    const ids = rows.map((r) => r.id);
-    const delRes = db.prepare(`
-      DELETE FROM inventory_fish
-      WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND id IN (${placeholders})
-    `).run(userId, ...ids);
+    const delRes = scope === 'all'
+      ? db.prepare('DELETE FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').run(userId)
+      : db.prepare('DELETE FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').run(userId, scope);
 
-    if (delRes.changes !== rows.length) {
+    if (delRes.changes !== stats.cnt) {
       throw new Error('Dữ liệu túi cá thay đổi đồng thời, vui lòng thử lại.');
     }
 
-    const baseTotal = rows.reduce((sum, r) => sum + r.price, 0);
-    const totalCoins = Math.round(baseTotal * multiplier);
+    const totalCoins = Math.round(stats.total * multiplier);
 
     const updated = repo.updateUser(userId, {
       coins: user.coins + totalCoins,
@@ -84,7 +80,7 @@ export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs 
 
     return {
       ok: true,
-      soldCount: rows.length,
+      soldCount: stats.cnt,
       totalCoins,
       multiplier,
       newBalance: updated.coins

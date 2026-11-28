@@ -41,7 +41,8 @@ export function createBossManager({ db, repo }) {
       expiresAt: nowMs + BOSS_DURATION_MS,
       damageByUser: new Map(),
       cooldowns: new Map(),
-      finishing: false
+      finishing: false,
+      lastEditAt: 0
     };
     activeBosses.set(key, bossState);
     return { ok: true, bossState };

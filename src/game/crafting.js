@@ -85,6 +85,12 @@ export function craftRecipe({ db, repo, userId, recipeId, nowMs = Date.now() }) 
 
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
+    if (recipe.output.kind === 'buff') {
+      const active = repo.getActiveBuffs(userId, nowMs).find((b) => b.buff_id === recipe.output.buffId);
+      if (active && active.expires_at >= nowMs + MAX_BUFF_STACK_MS) {
+        return { ok: false, reason: 'buff_capped', recipe, expiresAt: active.expires_at };
+      }
+    }
     if (user.coins < recipe.coinCost) {
       return { ok: false, reason: 'insufficient_coins', needed: recipe.coinCost, balance: user.coins };
     }

@@ -52,5 +52,19 @@ test('openChest consumes chest atomically and craftRecipe stacks buff up to 3h',
   const craft = craftRecipe({ db, repo, userId: 'u1', recipeId: 'craft_buff_luck', nowMs: t0 });
   assert.equal(craft.ok, true);
   assert.equal(craft.expiresAt, t0 + 30 * 60_000);
+
+  // Crafting when already at 3h cap fails without deducting coins or materials
+  repo.upsertBuff('u1', 'buff_luck', t0 + 3 * 3600_000);
+  const coinsBefore = repo.getUser('u1').coins;
+  const pearlBefore = repo.getItemQty('u1', 'pearl');
+  const coralBefore = repo.getItemQty('u1', 'glow_coral');
+  repo.addItem('u1', 'pearl', 1);
+  repo.addItem('u1', 'glow_coral', 2);
+  const capped = craftRecipe({ db, repo, userId: 'u1', recipeId: 'craft_buff_luck', nowMs: t0 });
+  assert.equal(capped.ok, false);
+  assert.equal(capped.reason, 'buff_capped');
+  assert.equal(repo.getUser('u1').coins, coinsBefore);
+  assert.equal(repo.getItemQty('u1', 'pearl'), pearlBefore + 1);
+  assert.equal(repo.getItemQty('u1', 'glow_coral'), coralBefore + 2);
   db.close();
 });

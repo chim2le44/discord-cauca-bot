@@ -4,6 +4,7 @@ import { BAITS, CHESTS, HOOKS, ITEM_MAP, LINES, MATERIALS, RODS } from '../data/
 import { RECIPES } from '../data/recipes.js';
 import { ZONE_MAP } from '../data/zones.js';
 import { getCoinsPerHour } from '../game/aquarium.js';
+import { AFK_MAX_DURATION_MS } from '../game/afk.js';
 import { getAquariumUpgradeCost, getBagUpgradeCost, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY } from '../game/economy.js';
 import { QUEST_LABELS } from '../game/quests.js';
 import { ASSET_NAMES } from './assets.js';
@@ -43,6 +44,107 @@ function formatRemaining(ms) {
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
   return min > 0 ? `${min} phút ${sec}s` : `${sec}s`;
+}
+
+function formatDurationHm(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}g ${String(m).padStart(2, '0')}p`;
+  if (m > 0) return `${m}p ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = null }) {
+  const zone = ZONE_MAP[summary.zoneId] || ZONE_MAP[user.current_zone];
+  const bar = renderProgressBar(summary.cappedElapsedMs, AFK_MAX_DURATION_MS, 12);
+  const cycleText = formatDurationHm(summary.intervalMs);
+
+  const descLines = [];
+  if (lastReport) {
+    if (lastReport.totalCaught === 0) {
+      descLines.push('🛑 **Đã dừng phiên AFK.** Chưa có con cá nào kịp cắn câu trong lượt vừa rồi.');
+    } else {
+      const rarParts = [];
+      if (lastReport.rarityCounts?.epic) rarParts.push(`🟣 ${lastReport.rarityCounts.epic}`);
+      if (lastReport.rarityCounts?.rare) rarParts.push(`🔵 ${lastReport.rarityCounts.rare}`);
+      if (lastReport.rarityCounts?.uncommon) rarParts.push(`🟢 ${lastReport.rarityCounts.uncommon}`);
+      if (lastReport.rarityCounts?.common) rarParts.push(`⚪ ${lastReport.rarityCounts.common}`);
+      const bestText = lastReport.bestCatch
+        ? `\n🏆 Xịn nhất: ${lastReport.bestCatch.fish.emoji} **${lastReport.bestCatch.fish.name}** (${lastReport.bestCatch.weight}kg · \`${formatCoins(lastReport.bestCatch.price)} xu\`)`
+        : '';
+      const overflowText = lastReport.autoSoldCount > 0
+        ? ` • 💰 Bán tràn giỏ **${lastReport.autoSoldCount}** con (+${formatCoins(lastReport.autoSoldCoins)} xu)`
+        : '';
+      const lvText = lastReport.leveledUp ? `\n🎉 **Lên cấp ${lastReport.newLevel}!** (+${formatCoins(lastReport.levelUpCoins)} xu)` : '';
+      const titleText = lastReport.newlyUnlockedTitles?.length
+        ? `\n🏅 **Danh hiệu mới:** ${lastReport.newlyUnlockedTitles.map((t) => `${t.emoji} ${t.name}`).join(', ')}`
+        : '';
+      descLines.push(
+        `${lastReport.stopped ? '🛑 **Đã dừng & thu hoạch AFK!**' : '✅ **Đã thu hoạch & tiếp tục treo AFK!**'}\n` +
+        `🐟 Câu được **${lastReport.totalCaught}** con (${rarParts.join(' · ')}) — 🎒 Vào giỏ **${lastReport.storedCount}**${overflowText} • ✨ **+${formatCoins(lastReport.xpGained)} XP**` +
+        bestText + lvText + titleText
+      );
+    }
+  }
+
+  if (summary.isActive) {
+    const capLabel = summary.isCapped
+      ? 'Đã đạt tối đa 08g 00p!'
+      : `còn ${formatDurationHm(summary.remainingMs)}`;
+    const nextText = summary.isCapped ? 'Hãy thu hoạch để tiếp tục!' : `Cá tiếp sau: **${formatRemaining(summary.nextCatchInMs)}**`;
+    descLines.push(
+      `⏱️ **Thời gian treo:** \`${bar}\` **${formatDurationHm(summary.cappedElapsedMs)} / 08g 00p** *(${capLabel})*`,
+      `${summary.weatherState.weather.emoji} **${summary.weatherState.weather.name}**  •  ${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})  •  ⏳ ${nextText}`
+    );
+  } else {
+    descLines.push(
+      '💤 *Hiện chưa treo câu AFK. Bấm **Bắt đầu AFK** để Kafka tự động buông cần tối đa **8 giờ**!*',
+      `${summary.weatherState.weather.emoji} **${summary.weatherState.weather.name}**  •  ${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})`
+    );
+  }
+
+  if (summary.weatherState.isGoldenHour) {
+    descLines.push(`✨ **Giờ Vàng:** x2 May Mắn & +25% giá bán *(còn ${formatRemaining(summary.weatherState.goldenHourUntil - Date.now())})*`);
+  }
+  if (summary.hasSpeedBuff || summary.hasLuckCharm) {
+    const buffs = [];
+    if (summary.hasSpeedBuff) buffs.push('⚡ Lọ Tăng Tốc (-15s/lượt)');
+    if (summary.hasLuckCharm) buffs.push('🍀 Bùa May Mắn (+30 Luck)');
+    descLines.push(`🧪 **Buff đang áp dụng:** ${buffs.join('  •  ')}`);
+  }
+
+  const fields = summary.isActive
+    ? [
+        { name: '⚡ Tốc độ câu', value: `1 con / **${cycleText}**\n*(~${summary.catchesPerHour} con/giờ)*`, inline: true },
+        { name: '🍀 May mắn AFK', value: `**+${summary.totalLuck} Luck**\n*(Tối đa: 🟣 Sử Thi)*`, inline: true },
+        {
+          name: '🎒 Giỏ cá',
+          value: `**${summary.bagCount}/${summary.bagCapacity}** ô\n*(${summary.overflowCount > 0 ? `Tràn ~${summary.overflowCount} con sẽ tự bán` : `Còn ${summary.bagFree} ô trống`})*`,
+          inline: true
+        },
+        { name: '🐟 Cá chờ thu', value: `**${summary.pendingCatches} con**\n*(Nhấn Thu hoạch để nhận)*`, inline: true },
+        { name: '💰 Ước tính giá', value: `**~${formatCoins(summary.estimatedCoins)} xu**\n*(Hệ số bán x${summary.sellMultiplier})*`, inline: true },
+        { name: '✨ Ước tính XP', value: `**~${formatCoins(summary.estimatedXp)} XP**\n*(~${formatCoins(summary.hourlyXp)} XP/giờ)*`, inline: true }
+      ]
+    : [
+        { name: '⚡ Tốc độ câu', value: `1 con / **${cycleText}**\n*(~${summary.catchesPerHour} con/giờ)*`, inline: true },
+        { name: '🍀 May mắn AFK', value: `**+${summary.totalLuck} Luck**\n*(Tối đa: 🟣 Sử Thi)*`, inline: true },
+        { name: '🎒 Giỏ cá', value: `**${summary.bagCount}/${summary.bagCapacity}** ô\n*(Còn ${summary.bagFree} ô trống)*`, inline: true },
+        { name: '⏳ Thời lượng tối đa', value: '**8 giờ / phiên**\n*(Bền vững khi bot tắt/mở)*', inline: true },
+        { name: '🪱 Mồi sử dụng', value: '**Miễn phí (∞)**\n*(Không hao mồi trong túi)*', inline: true },
+        { name: '📈 Sản lượng dự kiến', value: `~**${formatCoins(summary.hourlyCoins)} xu**/giờ\n~**${formatCoins(summary.hourlyXp)} XP**/giờ`, inline: true }
+      ];
+
+  const statusTag = summary.isActive ? (summary.isCapped ? 'Đã đầy 8 giờ' : 'Đang treo máy') : 'Đang nghỉ';
+  return new EmbedBuilder()
+    .setColor(summary.isActive ? THEME.craft : THEME.ocean)
+    .setTitle(`🌙 Treo Câu AFK · ${zone.emoji} ${zone.name} (${statusTag})`)
+    .setDescription(descLines.join('\n'))
+    .addFields(fields)
+    .setImage(`attachment://${ASSET_NAMES.IDLE_GIF}`)
+    .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)  •  Cá tràn giỏ tự bán` });
 }
 
 export function getCatchGifName(outcome) {
@@ -487,17 +589,18 @@ export function buildHelpEmbed() {
     .setTitle('📘 Hướng Dẫn Bot Câu Cá')
     .addFields(
       {
-        name: '🎛️ 3 Lệnh Slash (/)',
+        name: '🎛️ 4 Lệnh Slash (/)',
         value: [
           '`/hoso` — **Trung tâm chính** (Trang bị, Shop, Bể cá, Thời tiết, Nhiệm vụ, Rương, Bách khoa, BXH)',
           '`/fish` — **Bến câu tối giản** (Câu cá, Giỏ cá, Bán cá & về Hồ sơ)',
+          '`/afk` — **Treo câu AFK** (Tự câu tối đa 8 giờ, xem chỉ số & thu hoạch)',
           '`/admin` — Quản trị kênh, Boss, Giờ Vàng, Sao lưu theo từng server'
         ].join('\n')
       },
       {
         name: '⚡ Lệnh gõ nhanh (dấu chấm `.`)',
-        value: '`.f` (câu) • `.ban` (bán) • `.tui` (giỏ cá) • `.hoso` • `.shop` • `.daily` • `.nv` • `.beca` • `.ruong` • `.chetao` • `.khu` • `.top` • `.tu`'
+        value: '`.f` (câu) • `.afk` (treo máy) • `.ban` (bán) • `.tui` (giỏ cá) • `.hoso` • `.shop` • `.daily` • `.nv` • `.beca` • `.ruong` • `.chetao` • `.khu` • `.top` • `.tu`'
       }
     )
-    .setFooter({ text: 'Mẹo: Bấm nút ở bảng /fish hoặc /hoso để thao tác nhanh tại chỗ' });
+    .setFooter({ text: 'Mẹo: Bấm nút ở bảng /fish, /afk hoặc /hoso để thao tác nhanh tại chỗ' });
 }

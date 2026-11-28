@@ -1,10 +1,11 @@
 import { MessageFlags } from 'discord.js';
 import * as fish from './fish.js';
 import * as hoso from './hoso.js';
+import * as afk from './afk.js';
 import * as admin from './admin.js';
 import { getAllowedChannels, isChannelAllowed } from '../../interactions/guards.js';
 
-const MODULES = [fish, hoso, admin];
+const MODULES = [fish, hoso, afk, admin];
 
 export const SLASH_COMMANDS = MODULES.map((m) => m.data.toJSON());
 const HANDLERS = new Map(MODULES.map((m) => [m.data.name, m.execute]));

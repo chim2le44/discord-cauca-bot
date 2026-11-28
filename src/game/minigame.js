@@ -39,7 +39,7 @@ export function createMinigameManager() {
       session.timer = setTimeout(() => {
         if (sessions.get(userId) === session) {
           sessions.delete(userId);
-          onTimeout(session);
+          Promise.resolve(onTimeout(session)).catch((err) => console.error('[Minigame Timeout Error]', err));
         }
       }, durationMs);
       session.timer.unref?.();
