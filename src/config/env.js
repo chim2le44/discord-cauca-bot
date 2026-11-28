@@ -1,6 +1,6 @@
 /**
  * Đọc và kiểm tra các biến môi trường cần thiết cho bot.
- * Chỉ bắt buộc DISCORD_TOKEN; CLIENT_ID và GUILD_ID có thể để trống.
+ * Chỉ bắt buộc DISCORD_TOKEN; GUILD_ID có thể để trống.
  */
 export function loadEnv(envObj = process.env) {
   const discordToken = String(envObj.DISCORD_TOKEN || '').trim();
@@ -13,7 +13,6 @@ export function loadEnv(envObj = process.env) {
 
   return {
     discordToken,
-    clientId: String(envObj.CLIENT_ID || '').trim(),
     guildId: String(envObj.GUILD_ID || '').trim(),
     dbPath: String(envObj.DB_PATH || 'data/cauca.db').trim() || 'data/cauca.db',
     ownerIds: String(envObj.OWNER_IDS || '')

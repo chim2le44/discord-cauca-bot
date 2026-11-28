@@ -184,6 +184,11 @@ export function finalizeCatch({ db, repo, userId, rolledCatch, wonMinigame, nowM
   castingLocks.delete(userId);
   if (rolledCatch.cooldownMs) {
     cooldowns.set(userId, nowMs + rolledCatch.cooldownMs);
+    if (cooldowns.size > 500) {
+      for (const [k, exp] of cooldowns) {
+        if (exp <= nowMs) cooldowns.delete(k);
+      }
+    }
   }
 
   return runInTransaction(db, () => {

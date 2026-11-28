@@ -330,6 +330,10 @@ async function handleTitle({ ctx, interaction, action, userId }) {
 
 async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   if (action !== 'attack') return;
+  const activeBoss = ctx.bossManager.getActiveBoss(guildId);
+  if (activeBoss?.messageId && interaction.message?.id && interaction.message.id !== activeBoss.messageId) {
+    return interaction.reply({ content: '💨 Trận Boss này đã kết thúc rồi!', flags: MessageFlags.Ephemeral });
+  }
   const res = ctx.bossManager.attackBoss({ userId, guildId });
   if (!res.ok) {
     if (res.reason === 'cooldown') {

@@ -8,13 +8,11 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 1. Truy cập **Discord Developer Portal**: https://discord.com/developers/applications
 2. Bấm nút **New Application** (góc trên bên phải) → đặt tên (ví dụ `Bot Câu Cá`) → bấm **Create**.
-3. Lấy **CLIENT_ID**:
-   - Ở mục **General Information**, tìm dòng **Application ID** → bấm **Copy**. Đây chính là `CLIENT_ID`.
-4. Lấy **DISCORD_TOKEN** & Bật quyền đọc lệnh `.f`:
+3. Lấy **DISCORD_TOKEN** & Bật quyền đọc lệnh `.f`:
    - Chuyển sang tab **Bot** ở menu bên trái.
    - Bấm **Reset Token** → xác nhận → bấm **Copy** để lưu lại `DISCORD_TOKEN` *(giữ bí mật tuyệt đối, không gửi cho ai)*.
    - Cuộn xuống mục **Privileged Gateway Intents** → **BẬT (gạt sang xanh)** công tắc **Message Content Intent** → bấm **Save Changes** ở cuối trang. *(Bắt buộc phải bật thì lệnh `.f`, `.afk`, `.ban`, `.tui` mới hoạt động!).*
-5. Mời Bot vào Server của bạn:
+4. Mời Bot vào Server của bạn:
    - Chuyển sang tab **OAuth2** → **URL Generator**.
    - Ở khung **Scopes**, tick chọn cả 2 ô: `bot` và `applications.commands`.
    - Ở khung **Bot Permissions**, tick các quyền:
@@ -32,7 +30,7 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 1. Mở thư mục dự án, sao chép file `.env.example` thành `.env` (hoặc chạy thẳng `chay-bot.bat` ở Phần 3 để bot tự tạo giúp bạn).
    - *Mẹo Windows:* File `.env` hiện biểu tượng Notepad/Sổ tay là **hoàn toàn bình thường**, máy vẫn đọc bình thường!
-2. Mở file `.env` bằng Notepad và dán `DISCORD_TOKEN` vào *(các dòng `CLIENT_ID`, `GUILD_ID` có thể bỏ qua hoặc để trống — bot sẽ tự đồng bộ lệnh `/` ngay khi bật)*:
+2. Mở file `.env` bằng Notepad và dán `DISCORD_TOKEN` vào *(dòng `GUILD_ID` có thể bỏ qua hoặc để trống — bot sẽ tự đồng bộ lệnh `/` ngay khi bật)*:
    ```env
    DISCORD_TOKEN=dan_token_bot_vao_day
    DB_PATH=data/cauca.db

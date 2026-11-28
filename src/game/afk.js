@@ -97,15 +97,17 @@ export function getAfkSummary(repo, userId, guildId = '', nowMs = Date.now()) {
   const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
   const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
 
-  const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
-  const catchesPerHour = Number((3600_000 / intervalMs).toFixed(1));
-  const totalLuck = computeTotalLuck({
+  const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+  const liveTotalLuck = computeTotalLuck({
     rod,
     bait: null,
     weather: weatherState.weather,
     hasLuckCharm,
     isGoldenHour: weatherState.isGoldenHour
   });
+  const intervalMs = isActive && session.interval_ms > 0 ? session.interval_ms : liveIntervalMs;
+  const catchesPerHour = Number((3600_000 / intervalMs).toFixed(1));
+  const totalLuck = isActive && session.total_luck >= 0 ? session.total_luck : liveTotalLuck;
   const weightBonus = (line.weightBonus || 0) + (hook.weightBonus || 0) + (weatherState.weather.weightBonus || 0);
   const sellMultiplier = computeSellMultiplier(weatherState);
 
@@ -171,10 +173,25 @@ export function startAfk({ db, repo, userId, guildId = '', nowMs = Date.now() })
     if (existing) {
       return { ok: false, reason: 'already_active', session: existing };
     }
+    const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
+    const activeBuffs = repo.getActiveBuffs(userId, nowMs);
+    const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
+    const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
+    const weatherState = getWeatherState(repo, nowMs, guildId);
+    const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+    const totalLuck = computeTotalLuck({
+      rod,
+      bait: null,
+      weather: weatherState.weather,
+      hasLuckCharm,
+      isGoldenHour: weatherState.isGoldenHour
+    });
     const session = repo.upsertAfkSession(userId, {
       startedAt: nowMs,
       zoneId: user.current_zone,
-      guildId
+      guildId,
+      intervalMs,
+      totalLuck
     });
     return { ok: true, session };
   });
@@ -201,7 +218,16 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
     const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
     const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
 
-    const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+    const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff);
+    const liveTotalLuck = computeTotalLuck({
+      rod,
+      bait: null,
+      weather: weatherState.weather,
+      hasLuckCharm,
+      isGoldenHour: weatherState.isGoldenHour
+    });
+    const intervalMs = session.interval_ms > 0 ? session.interval_ms : liveIntervalMs;
+    const totalLuck = session.total_luck >= 0 ? session.total_luck : liveTotalLuck;
     const elapsedMs = Math.max(0, nowMs - session.started_at);
     const cappedElapsedMs = Math.min(AFK_MAX_DURATION_MS, elapsedMs);
     const isCapped = elapsedMs >= AFK_MAX_DURATION_MS;
@@ -237,13 +263,6 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
       };
     }
 
-    const totalLuck = computeTotalLuck({
-      rod,
-      bait: null,
-      weather: weatherState.weather,
-      hasLuckCharm,
-      isGoldenHour: weatherState.isGoldenHour
-    });
     const weights = computeAfkRarityWeights(totalLuck);
     const weightBonus = (line.weightBonus || 0) + (hook.weightBonus || 0) + (weatherState.weather.weightBonus || 0);
     const pool = getAfkFishPool(session.zone_id, weatherState.weather.id);
@@ -313,7 +332,9 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
       repo.upsertAfkSession(userId, {
         startedAt: nextStartedAt,
         zoneId: user.current_zone,
-        guildId: effectiveGuildId
+        guildId: effectiveGuildId,
+        intervalMs: liveIntervalMs,
+        totalLuck: liveTotalLuck
       });
     } else {
       repo.deleteAfkSession(userId);

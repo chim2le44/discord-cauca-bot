@@ -12,6 +12,7 @@ export async function execute(ctx, interaction) {
   if (!isSelf && target.bot) {
     return interaction.reply({ content: '🤖 Bot không tham gia câu cá đâu!', flags: MessageFlags.Ephemeral });
   }
+  await interaction.deferReply();
   const displayName = isSelf
     ? (interaction.member?.displayName || interaction.user.username)
     : (target.globalName || target.username);
@@ -20,5 +21,5 @@ export async function execute(ctx, interaction) {
     interactive: isSelf,
     guildId: interaction.guildId || ''
   });
-  await interaction.reply(view);
+  await interaction.editReply(view);
 }

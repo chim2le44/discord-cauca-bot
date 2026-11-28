@@ -10,6 +10,10 @@ import { createMinigameManager } from '../src/game/minigame.js';
 import { castRod } from '../src/game/fishing.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../src/game/quests.js';
 import { handleAdminReward } from '../src/commands/slash/admin.js';
+import { execute as executeFish } from '../src/commands/slash/fish.js';
+import { execute as executeAfk } from '../src/commands/slash/afk.js';
+import { execute as executeHoso } from '../src/commands/slash/hoso.js';
+import { createBossManager } from '../src/game/boss.js';
 
 test('parsePrefixCommand ignores normal chat starting with dots and recognizes aliases', () => {
   assert.equal(parsePrefixCommand('...'), null);
@@ -209,5 +213,55 @@ test('shop:buy and quest:claim unlock titles immediately', async () => {
   );
   assert.ok(followMsg.includes('Lên cấp'));
   assert.ok(repo.listUserTitles('u_title').some((t) => t.title_id === 'title_rich_10k'));
+  db.close();
+});
+
+test('slash commands defer before attaching images and stale boss button clicks are rejected', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const bossManager = createBossManager({ db, repo });
+  const ctx = { db, repo, bossManager };
+
+  for (const [name, fn] of [['fish', executeFish], ['afk', executeAfk], ['hoso', executeHoso]]) {
+    let deferred = 0;
+    let edited = null;
+    await fn(ctx, {
+      user: { id: `u_${name}`, username: 'Minh' },
+      member: { displayName: 'Minh' },
+      guildId: 'g1',
+      options: { getUser: () => null },
+      deferReply: async () => { deferred += 1; },
+      editReply: async (p) => { edited = p; }
+    });
+    assert.equal(deferred, 1, `${name} should deferReply`);
+    assert.ok(edited?.embeds?.length === 1 && edited?.files?.length === 1, `${name} should editReply with embed + file`);
+  }
+
+  let botDeferred = 0;
+  let botReply = null;
+  await executeHoso(ctx, {
+    user: { id: 'u_self', username: 'Minh' },
+    options: { getUser: () => ({ id: 'bot_1', bot: true }) },
+    deferReply: async () => { botDeferred += 1; },
+    reply: async (p) => { botReply = p; }
+  });
+  assert.equal(botDeferred, 0);
+  assert.equal(botReply.flags, MessageFlags.Ephemeral);
+
+  const spawn = bossManager.spawnBoss({ bossId: 'boss_megalodon', channelId: 'ch1', guildId: 'g1' });
+  spawn.bossState.messageId = 'new_msg';
+  let staleReply = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'boss:attack:global',
+    user: { id: 'u_attacker', username: 'Minh' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    message: { id: 'old_msg' },
+    reply: async (p) => { staleReply = p; }
+  });
+  assert.equal(staleReply.flags, MessageFlags.Ephemeral);
+  assert.ok(staleReply.content.includes('kết thúc'));
+  assert.equal(bossManager.getActiveBoss('g1').hp, spawn.bossState.maxHp);
+
   db.close();
 });

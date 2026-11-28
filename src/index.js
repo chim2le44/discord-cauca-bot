@@ -44,7 +44,25 @@ function main() {
 
   const backupDir = env.dbPath === ':memory:' ? 'data/backups' : path.join(path.dirname(env.dbPath), 'backups');
   const ownerIds = new Set(env.ownerIds);
-  const ctx = { db, repo, minigameManager, bossManager, backupDir, ownerIds, startedAt: Date.now() };
+
+  async function resolveOwners(readyClient = client) {
+    try {
+      const app = await readyClient.application?.fetch();
+      const owner = app?.owner;
+      if (!owner) return;
+      if ('members' in owner && owner.members) {
+        for (const member of owner.members.values()) {
+          ownerIds.add(member.id);
+        }
+      } else if (owner.id) {
+        ownerIds.add(owner.id);
+      }
+    } catch (err) {
+      console.error('[Owner Fetch Warning]', err.message);
+    }
+  }
+
+  const ctx = { db, repo, minigameManager, bossManager, backupDir, ownerIds, resolveOwners, startedAt: Date.now() };
 
   const schedulers = startSchedulers({
     client,
@@ -62,7 +80,7 @@ function main() {
       const ch = await client.channels.fetch(bossState.channelId).catch(() => null);
       if (!ch?.send) {
         bossManager.clearBoss(bossState.guildId);
-        return;
+        return false;
       }
       const msg = await ch.send({
         embeds: [buildBossEmbed({ bossState })],
@@ -70,9 +88,10 @@ function main() {
       }).catch(() => null);
       if (!msg) {
         bossManager.clearBoss(bossState.guildId);
-        return;
+        return false;
       }
       bossState.messageId = msg.id;
+      return true;
     },
     onBossTimeout: async ({ bossState, payouts }) => {
       const ch = await client.channels.fetch(bossState.channelId).catch(() => null);
@@ -87,23 +106,6 @@ function main() {
       }
     }
   });
-
-  async function resolveOwners(readyClient) {
-    try {
-      const app = await readyClient.application?.fetch();
-      const owner = app?.owner;
-      if (!owner) return;
-      if ('members' in owner && owner.members) {
-        for (const member of owner.members.values()) {
-          ownerIds.add(member.id);
-        }
-      } else if (owner.id) {
-        ownerIds.add(owner.id);
-      }
-    } catch (err) {
-      console.error('[Owner Fetch Warning]', err.message);
-    }
-  }
 
   async function syncSlashCommands(readyClient) {
     await readyClient.application?.commands?.set([]).catch(() => {});
@@ -150,6 +152,11 @@ function main() {
 
   client.on(Events.Error, (err) => {
     console.error('[Discord Client Error]', err.message);
+  });
+
+  client.on(Events.Invalidated, () => {
+    console.error('[Discord Session Invalidated] Phiên Discord bị hủy, đang thoát để host tự khởi động lại...');
+    shutdown(1);
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {

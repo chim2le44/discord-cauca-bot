@@ -270,3 +270,42 @@ test('getAfkSummary and settleAfk consistently use session guildId for Golden Ho
 
   db.close();
 });
+
+test('AFK snapshots intervalMs and totalLuck at start and refreshes only on keepRunning settle', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const t0 = 1_700_000_000_000;
+
+  repo.getOrCreateUser('u_snap', t0);
+  startAfk({ db, repo, userId: 'u_snap', guildId: 'g_snap', nowMs: t0 });
+
+  // Upgrade rod, add speed/luck buffs, and start Golden Hour AFTER startAfk
+  repo.updateUser('u_snap', { equipped_rod: 'rod_celestial' });
+  repo.upsertBuff('u_snap', 'buff_speed', t0 + 3600_000);
+  repo.upsertBuff('u_snap', 'buff_luck', t0 + 3600_000);
+  activateGoldenHour(repo, 30, t0, 'g_snap');
+
+  const summary = getAfkSummary(repo, 'u_snap', 'g_snap', t0 + 180_000);
+  assert.equal(summary.intervalMs, 180_000);
+  assert.equal(summary.totalLuck, 0);
+  assert.equal(summary.pendingCatches, 1);
+
+  const settled = settleAfk({
+    db,
+    repo,
+    userId: 'u_snap',
+    guildId: 'g_snap',
+    keepRunning: true,
+    nowMs: t0 + 180_000,
+    rng: () => 0.1
+  });
+  assert.equal(settled.totalCaught, 1);
+
+  // Next cycle picks up the upgraded rod + active buffs + Golden Hour
+  const nextSummary = getAfkSummary(repo, 'u_snap', 'g_snap', t0 + 270_000);
+  assert.equal(nextSummary.intervalMs, 85_000);
+  assert.ok(nextSummary.totalLuck > 0);
+  assert.equal(nextSummary.pendingCatches, 1);
+
+  db.close();
+});

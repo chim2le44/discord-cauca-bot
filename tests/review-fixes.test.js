@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
 import { initDatabase, backupDatabase, acquireProcessLock, pruneOldQuests } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { createBossManager } from '../src/game/boss.js';
@@ -205,9 +207,31 @@ test('v1.1 polish: PID lock, 30-day quest pruning, starter gift, sell estimate, 
   lock.release();
   assert.equal(fs.existsSync(lock.lockPath), false);
 
-  // Live PID blocks another process
+  // Parent PID (e.g. npm start in container) does NOT block acquireProcessLock
   fs.writeFileSync(path.join(tmpDir, '.cauca.lock'), String(process.ppid), 'utf8');
-  assert.throws(() => acquireProcessLock(dbPath), /PID/);
+  const lockAfterParent = acquireProcessLock(dbPath);
+  assert.equal(fs.readFileSync(lockAfterParent.lockPath, 'utf8'), String(process.pid));
+  lockAfterParent.release();
+
+  // Live bot child process running index.js blocks acquireProcessLock
+  const botChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)', 'src/index.js'], { stdio: 'ignore' });
+  try {
+    fs.writeFileSync(path.join(tmpDir, '.cauca.lock'), String(botChild.pid), 'utf8');
+    assert.throws(() => acquireProcessLock(dbPath), /PID/);
+  } finally {
+    botChild.kill();
+  }
+
+  if (process.platform === 'linux') {
+    const otherNode = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'ignore' });
+    try {
+      fs.writeFileSync(path.join(tmpDir, '.cauca.lock'), String(otherNode.pid), 'utf8');
+      const lockNonBot = acquireProcessLock(dbPath);
+      lockNonBot.release();
+    } finally {
+      otherNode.kill();
+    }
+  }
 
   // Stale PID can be overwritten cleanly
   fs.writeFileSync(path.join(tmpDir, '.cauca.lock'), '99999999', 'utf8');
@@ -284,4 +308,58 @@ test('v1.1 polish: PID lock, 30-day quest pruning, starter gift, sell estimate, 
   );
   assert.ok(deniedReply.content.includes('Chủ bot'));
   db.close();
+});
+
+test('lazy resolveOwners retries empty ownerIds and /admin backup returns valid gzipped SQLite', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cauca-gz-'));
+  const db = initDatabase(path.join(tmpDir, 'cauca.db'));
+  const repo = createRepositories(db);
+  const bossMgr = createBossManager({ db, repo });
+  const owners = new Set();
+  let resolveCalls = 0;
+
+  const ctx = {
+    db,
+    repo,
+    bossManager: bossMgr,
+    ownerIds: owners,
+    backupDir: path.join(tmpDir, 'backups'),
+    resolveOwners: async () => {
+      resolveCalls += 1;
+      owners.add('owner_lazy');
+    }
+  };
+
+  let rewardReply = null;
+  await executeAdmin(ctx, {
+    guildId: 'g1',
+    user: { id: 'owner_lazy' },
+    member: { permissions: { has: () => true } },
+    options: {
+      getSubcommand: () => 'thuong',
+      getUser: () => ({ id: 'u_target' }),
+      getInteger: () => 500,
+      getString: () => 'Test'
+    },
+    reply: async (p) => { rewardReply = p; }
+  });
+  assert.equal(resolveCalls, 1);
+  assert.ok(rewardReply.content.includes('500 xu'));
+
+  let backupEdited = null;
+  await executeAdmin(ctx, {
+    guildId: 'g1',
+    user: { id: 'owner_lazy' },
+    member: { permissions: { has: () => true } },
+    options: { getSubcommand: () => 'backup' },
+    deferReply: async () => {},
+    editReply: async (p) => { backupEdited = p; }
+  });
+  assert.equal(backupEdited.files.length, 1);
+  assert.ok(backupEdited.files[0].name.endsWith('.db.gz'));
+  const rawDb = zlib.gunzipSync(backupEdited.files[0].attachment);
+  assert.equal(rawDb.subarray(0, 16).toString('utf8'), 'SQLite format 3\0');
+
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

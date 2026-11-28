@@ -81,12 +81,14 @@ export function createRepositories(db) {
   `);
   const getAfkSessionStmt = db.prepare('SELECT * FROM user_afk WHERE user_id = ?');
   const upsertAfkSessionStmt = db.prepare(`
-    INSERT INTO user_afk (user_id, started_at, zone_id, guild_id)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO user_afk (user_id, started_at, zone_id, guild_id, interval_ms, total_luck)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
       started_at = excluded.started_at,
       zone_id = excluded.zone_id,
-      guild_id = excluded.guild_id
+      guild_id = excluded.guild_id,
+      interval_ms = excluded.interval_ms,
+      total_luck = excluded.total_luck
   `);
   const deleteAfkSessionStmt = db.prepare('DELETE FROM user_afk WHERE user_id = ?');
 
@@ -258,8 +260,8 @@ export function createRepositories(db) {
     return getAfkSessionStmt.get(userId) || null;
   }
 
-  function upsertAfkSession(userId, { startedAt, zoneId, guildId = '' }) {
-    upsertAfkSessionStmt.run(userId, startedAt, zoneId, guildId);
+  function upsertAfkSession(userId, { startedAt, zoneId, guildId = '', intervalMs = 0, totalLuck = -1 }) {
+    upsertAfkSessionStmt.run(userId, startedAt, zoneId, guildId, intervalMs, totalLuck);
     return getAfkSession(userId);
   }
 

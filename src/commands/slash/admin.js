@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import { AttachmentBuilder, ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { BOSSES } from '../../data/bosses.js';
 import { backupDatabase, runInTransaction } from '../../db/database.js';
@@ -6,6 +9,8 @@ import { getWeatherState, activateGoldenHour } from '../../game/weather.js';
 import { getAllowedChannels, isAdminMember, isBotOwner } from '../../interactions/guards.js';
 import { buildBossComponents } from '../../ui/components.js';
 import { buildBossEmbed, buildStatusEmbed, formatCoins } from '../../ui/embeds.js';
+
+const MAX_DISCORD_UPLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);
 
 export function handleAdminReward({ db, repo, adminId, targetUserId, amount, reason = 'Sự kiện server' }) {
   return runInTransaction(db, () => {
@@ -122,6 +127,12 @@ export async function execute(ctx, interaction) {
   const guildId = interaction.guildId;
   const sub = interaction.options.getSubcommand();
   const { db, repo, bossManager } = ctx;
+  const ensureOwner = async () => {
+    if (!isBotOwner(interaction.user.id, ctx.ownerIds) && ctx.ownerIds?.size === 0 && typeof ctx.resolveOwners === 'function') {
+      await ctx.resolveOwners();
+    }
+    return isBotOwner(interaction.user.id, ctx.ownerIds);
+  };
 
   if (sub === 'kenh-cau') {
     const action = interaction.options.getString('hanh_dong', true);
@@ -200,7 +211,7 @@ export async function execute(ctx, interaction) {
   }
 
   if (sub === 'thuong') {
-    if (!isBotOwner(interaction.user.id, ctx.ownerIds)) {
+    if (!(await ensureOwner())) {
       return interaction.reply({ content: '🔒 Chỉ **Chủ bot** mới được phép dùng lệnh thưởng/trừ xu.', flags: MessageFlags.Ephemeral });
     }
     const target = interaction.options.getUser('nguoi_choi', true);
@@ -215,14 +226,21 @@ export async function execute(ctx, interaction) {
   }
 
   if (sub === 'backup') {
-    if (!isBotOwner(interaction.user.id, ctx.ownerIds)) {
+    if (!(await ensureOwner())) {
       return interaction.reply({ content: '🔒 Chỉ **Chủ bot** mới được phép tải file sao lưu cơ sở dữ liệu.', flags: MessageFlags.Ephemeral });
     }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const filePath = await backupDatabase(db, ctx.backupDir || 'data/backups');
     repo.logAdminAction({ adminId: interaction.user.id, action: 'manual_backup', detail: filePath });
-    const attachment = new AttachmentBuilder(filePath);
-    return interaction.editReply({ content: '💾 Đây là bản sao lưu dữ liệu mới nhất:', files: [attachment] });
+    const gzBuffer = zlib.gzipSync(fs.readFileSync(filePath));
+    if (gzBuffer.length > MAX_DISCORD_UPLOAD_BYTES) {
+      const sizeMb = (gzBuffer.length / (1024 * 1024)).toFixed(2);
+      return interaction.editReply({
+        content: `💾 Đã tạo bản sao lưu tại \`${filePath}\`, nhưng file nén (${sizeMb} MB) vượt giới hạn tải lên của Discord — hãy tải trực tiếp từ mục Files của host.`
+      });
+    }
+    const attachment = new AttachmentBuilder(gzBuffer, { name: `${path.basename(filePath)}.gz` });
+    return interaction.editReply({ content: '💾 Đây là bản sao lưu dữ liệu mới nhất (nén `.db.gz`):', files: [attachment] });
   }
 
   return interaction.reply({ content: 'Lệnh quản trị không hợp lệ.', flags: MessageFlags.Ephemeral });

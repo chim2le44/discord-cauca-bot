@@ -19,6 +19,11 @@ export function shouldSendChannelNotice(channelId, nowMs = Date.now()) {
   const last = channelNoticeCooldowns.get(channelId) || 0;
   if (nowMs - last < NOTICE_THROTTLE_MS) return false;
   channelNoticeCooldowns.set(channelId, nowMs);
+  if (channelNoticeCooldowns.size > 500) {
+    for (const [k, ts] of channelNoticeCooldowns) {
+      if (nowMs - ts >= NOTICE_THROTTLE_MS) channelNoticeCooldowns.delete(k);
+    }
+  }
   return true;
 }
 

@@ -6,11 +6,12 @@ export const data = new SlashCommandBuilder()
   .setDescription('Mở bảng Treo câu AFK với Kafka nhàn rỗi và các chỉ số');
 
 export async function execute(ctx, interaction) {
+  await interaction.deferReply();
   const view = buildAfkView(
     ctx,
     interaction.user.id,
     interaction.member?.displayName || interaction.user.username,
     interaction.guildId || ''
   );
-  await interaction.reply(view);
+  await interaction.editReply(view);
 }

@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS user_afk (
   user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
   started_at INTEGER NOT NULL,
   zone_id TEXT NOT NULL,
-  guild_id TEXT NOT NULL DEFAULT ''
+  guild_id TEXT NOT NULL DEFAULT '',
+  interval_ms INTEGER NOT NULL DEFAULT 0,
+  total_luck INTEGER NOT NULL DEFAULT -1
 );
 `;
 
@@ -138,6 +140,13 @@ export function initDatabase(dbPath = 'data/cauca.db') {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA_SQL);
+  const afkCols = new Set(db.prepare('PRAGMA table_info(user_afk)').all().map((c) => c.name));
+  if (!afkCols.has('interval_ms')) {
+    db.exec('ALTER TABLE user_afk ADD COLUMN interval_ms INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!afkCols.has('total_luck')) {
+    db.exec('ALTER TABLE user_afk ADD COLUMN total_luck INTEGER NOT NULL DEFAULT -1');
+  }
   return db;
 }
 
@@ -224,7 +233,7 @@ export function acquireProcessLock(dbPath = 'data/cauca.db') {
   if (fs.existsSync(lockPath)) {
     const raw = fs.readFileSync(lockPath, 'utf8').trim();
     const existingPid = Number(raw);
-    if (Number.isInteger(existingPid) && existingPid > 0 && existingPid !== process.pid) {
+    if (Number.isInteger(existingPid) && existingPid > 0 && existingPid !== process.pid && existingPid !== process.ppid) {
       let alive = false;
       try {
         process.kill(existingPid, 0);
@@ -235,7 +244,7 @@ export function acquireProcessLock(dbPath = 'data/cauca.db') {
       if (alive && process.platform === 'linux') {
         try {
           const cmdline = fs.readFileSync(`/proc/${existingPid}/cmdline`, 'utf8').replace(/\0/g, ' ').toLowerCase();
-          if (!cmdline.includes('node')) alive = false;
+          if (!cmdline.includes('node') || !cmdline.includes('index.js')) alive = false;
         } catch {
           // keep alive=true if /proc cmdline cannot be read
         }

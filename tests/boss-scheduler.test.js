@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { initDatabase } from '../src/db/database.js';
-import { createRepositories } from '../src/db/repositories.js';
+import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { createBossManager } from '../src/game/boss.js';
 import { startSchedulers } from '../src/schedulers/loops.js';
 
@@ -58,4 +61,51 @@ test('scheduler gates auto Golden Hour and Boss on event_channel_id and 2h activ
   assert.equal(spawned, 1);
   sched.stop();
   db.close();
+});
+
+test('scheduler skips Discord events when client is not ready, preserves backup, and isolates guild errors', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cauca-sched-'));
+  const db = initDatabase(path.join(tmpDir, 'cauca.db'));
+  const repo = createRepositories(db);
+  const mgr = createBossManager({ db, repo });
+  const backupDir = path.join(tmpDir, 'backups');
+
+  const now = Date.parse('2026-11-28T04:05:00+07:00');
+  repo.setServerState(guildStateKey('g_fail', 'event_channel_id'), 'ch_fail');
+  repo.setServerState(guildStateKey('g_fail', 'last_activity_at'), String(now - 60_000));
+  repo.setServerState(guildStateKey('g_ok', 'event_channel_id'), 'ch_ok');
+  repo.setServerState(guildStateKey('g_ok', 'last_activity_at'), String(now - 60_000));
+
+  let ready = false;
+  let goldenCalls = 0;
+  const sched = startSchedulers({
+    client: { isReady: () => ready },
+    db,
+    repo,
+    bossManager: mgr,
+    backupDir,
+    onGoldenHourStart: async ({ guildId }) => {
+      goldenCalls += 1;
+      if (guildId === 'g_fail') throw new Error('Discord down');
+    },
+    onBossSpawn: async () => false,
+    onBossTimeout: async () => {},
+    autoStartTimers: false
+  });
+
+  // Offline: skips Golden Hour / Boss, still rotates weather & runs 04:00 backup
+  await sched.tickOnce(now);
+  assert.equal(goldenCalls, 0);
+  assert.ok(repo.getServerState('weather', ''));
+  assert.equal(repo.getServerState('last_backup_date', ''), '2026-11-28');
+
+  // Online: guild error in g_fail does not block g_ok; failed onBossSpawn (false) does not burn 5h cooldown
+  ready = true;
+  await sched.tickOnce(now + 60_000);
+  assert.equal(goldenCalls, 2);
+  assert.equal(repo.getServerState(guildStateKey('g_ok', 'last_auto_boss_at'), ''), '');
+
+  sched.stop();
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
