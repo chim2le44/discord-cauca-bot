@@ -12,6 +12,7 @@ import { handleSlashCommand, SLASH_COMMANDS } from './commands/slash/index.js';
 import { handlePrefixMessage } from './commands/prefix/index.js';
 import { handleComponentInteraction } from './interactions/router.js';
 import { migrateLegacyAllowedChannels } from './interactions/guards.js';
+import { buildAfkView, toUpdatePayload } from './interactions/views.js';
 import { buildBossComponents } from './ui/components.js';
 import { buildBossEmbed } from './ui/embeds.js';
 
@@ -104,6 +105,24 @@ function main() {
             components: buildBossComponents(true)
           }).catch(() => {});
         }
+      }
+    },
+    onAfkPanelRefresh: async ({ session }) => {
+      const ch = await client.channels.fetch(session.channel_id).catch((err) => {
+        if (err?.code === 10003 || err?.code === 50001) return false;
+        return null;
+      });
+      if (ch === false) return false;
+      if (!ch?.messages?.edit) return null;
+      const view = buildAfkView(ctx, session.user_id, session.display_name || 'Cần thủ', session.guild_id || '');
+      try {
+        await ch.messages.edit(session.message_id, toUpdatePayload(view));
+        return true;
+      } catch (err) {
+        if (err?.code === 10008 || err?.code === 10003 || err?.code === 50001 || err?.code === 50013) {
+          return false;
+        }
+        throw err;
       }
     }
   });

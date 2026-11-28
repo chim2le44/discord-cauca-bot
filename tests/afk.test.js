@@ -306,3 +306,57 @@ test('AFK snapshots intervalMs and totalLuck at start and refreshes only on keep
 
   db.close();
 });
+
+test('AFK panel renders live Discord timestamps, tracks messageId, and detaches on hub navigation', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u_track');
+
+  // Start AFK via router with message.id
+  let startPayload = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'afk:start:u_track',
+      user: { id: 'u_track', username: 'Minh' },
+      channelId: 'ch_afk',
+      guildId: 'g1',
+      message: { id: 'msg_afk_1' },
+      update: async (p) => { startPayload = p; }
+    }
+  );
+  const desc = startPayload.embeds[0].data.description;
+  assert.ok(desc.includes('<t:') && desc.includes(':R>'), 'active AFK embed should include Discord live timestamps');
+  assert.ok(startPayload.embeds[0].data.footer.text.includes('Tự cập nhật 10p/lần'));
+
+  const tracked = repo.getAfkSession('u_track');
+  assert.equal(tracked.channel_id, 'ch_afk');
+  assert.equal(tracked.message_id, 'msg_afk_1');
+  assert.equal(repo.listActiveAfkPanels().length, 1);
+
+  // settleAfk with keepRunning=true preserves message tracking
+  repo.upsertAfkSession('u_track', {
+    startedAt: Date.now() - 360_000,
+    zoneId: 'ao_lang',
+    guildId: 'g1'
+  });
+  settleAfk({ db, repo, userId: 'u_track', guildId: 'g1', keepRunning: true, rng: () => 0.1 });
+  assert.equal(repo.getAfkSession('u_track').message_id, 'msg_afk_1');
+
+  // Navigating away on the same message detaches auto-updates
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'hub:home:u_track',
+      user: { id: 'u_track', username: 'Minh' },
+      channelId: 'ch_afk',
+      guildId: 'g1',
+      message: { id: 'msg_afk_1' },
+      update: async () => {}
+    }
+  );
+  assert.equal(repo.getAfkSession('u_track').message_id, '');
+  assert.equal(repo.listActiveAfkPanels().length, 0);
+
+  db.close();
+});

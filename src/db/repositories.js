@@ -91,6 +91,17 @@ export function createRepositories(db) {
       total_luck = excluded.total_luck
   `);
   const deleteAfkSessionStmt = db.prepare('DELETE FROM user_afk WHERE user_id = ?');
+  const listActiveAfkPanelsStmt = db.prepare("SELECT * FROM user_afk WHERE channel_id != '' AND message_id != ''");
+  const setAfkMessageStmt = db.prepare(`
+    UPDATE user_afk
+    SET channel_id = ?, message_id = ?, display_name = ?, last_update_at = ?
+    WHERE user_id = ?
+  `);
+  const clearAfkMessageIfMatchStmt = db.prepare(`
+    UPDATE user_afk SET channel_id = '', message_id = ''
+    WHERE user_id = ? AND message_id = ?
+  `);
+  const clearAfkMessageStmt = db.prepare("UPDATE user_afk SET channel_id = '', message_id = '' WHERE user_id = ?");
 
   function getUser(userId) {
     return getUserStmt.get(userId) || null;
@@ -270,6 +281,26 @@ export function createRepositories(db) {
     return res.changes > 0;
   }
 
+  function listActiveAfkPanels() {
+    return listActiveAfkPanelsStmt.all();
+  }
+
+  function setAfkMessage(userId, { channelId, messageId, displayName = '', lastUpdateAt = Date.now() }) {
+    const res = setAfkMessageStmt.run(channelId || '', messageId || '', displayName || '', lastUpdateAt, userId);
+    return res.changes > 0;
+  }
+
+  function clearAfkMessageIfMatch(userId, messageId) {
+    if (!messageId) return false;
+    const res = clearAfkMessageIfMatchStmt.run(userId, messageId);
+    return res.changes > 0;
+  }
+
+  function clearAfkMessage(userId) {
+    const res = clearAfkMessageStmt.run(userId);
+    return res.changes > 0;
+  }
+
   return {
     getUser,
     getOrCreateUser,
@@ -299,6 +330,10 @@ export function createRepositories(db) {
     getBotStats,
     getAfkSession,
     upsertAfkSession,
-    deleteAfkSession
+    deleteAfkSession,
+    listActiveAfkPanels,
+    setAfkMessage,
+    clearAfkMessageIfMatch,
+    clearAfkMessage
   };
 }

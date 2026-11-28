@@ -69,7 +69,11 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
   if (action === 'more') {
     const choice = interaction.values[0];
     if (choice === 'zone') return updateInPlace(interaction, buildZoneView(ctx, userId, guildId));
-    if (choice === 'afk') return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+    if (choice === 'afk') {
+      await updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+      trackAfkMessageIfActive(ctx, interaction, userId, username);
+      return;
+    }
     if (choice === 'quest') return updateInPlace(interaction, buildQuestView(ctx, userId, username));
     if (choice === 'chest') return updateInPlace(interaction, buildChestView(ctx, userId, username));
     if (choice === 'dex') return updateInPlace(interaction, buildDexView(ctx, userId, username));
@@ -378,9 +382,22 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   }
 }
 
+function trackAfkMessageIfActive(ctx, interaction, userId, username) {
+  if (interaction.message?.id && ctx.repo.getAfkSession?.(userId)) {
+    ctx.repo.setAfkMessage?.(userId, {
+      channelId: interaction.channelId || '',
+      messageId: interaction.message.id,
+      displayName: username,
+      lastUpdateAt: Date.now()
+    });
+  }
+}
+
 async function handleAfk({ ctx, interaction, action, userId, username, guildId }) {
   if (action === 'home' || action === 'refresh') {
-    return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+    await updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+    trackAfkMessageIfActive(ctx, interaction, userId, username);
+    return;
   }
   if (action === 'start') {
     const res = startAfk({ db: ctx.db, repo: ctx.repo, userId, guildId });
@@ -390,7 +407,9 @@ async function handleAfk({ ctx, interaction, action, userId, username, guildId }
         : '🌙 Phiên AFK của bạn đang chạy rồi!';
       return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
     }
-    return updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+    await updateInPlace(interaction, buildAfkView(ctx, userId, username, guildId));
+    trackAfkMessageIfActive(ctx, interaction, userId, username);
+    return;
   }
   if (action === 'claim' || action === 'stop') {
     const keepRunning = action === 'claim';
@@ -420,10 +439,13 @@ async function handleAfk({ ctx, interaction, action, userId, username, guildId }
       unlocked = evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     }
 
-    return updateInPlace(
+    await updateInPlace(
       interaction,
       buildAfkView(ctx, userId, username, guildId, { ...res, newlyUnlockedTitles: unlocked })
     );
+    if (keepRunning) {
+      trackAfkMessageIfActive(ctx, interaction, userId, username);
+    }
   }
 }
 
@@ -470,6 +492,11 @@ export async function handleComponentInteraction(ctx, interaction) {
       content: '🚫 Kênh này không được phép dùng thao tác câu cá.',
       flags: MessageFlags.Ephemeral
     });
+  }
+
+  const isAfkTarget = ns === 'afk' || (ns === 'hub' && action === 'more' && interaction.values?.[0] === 'afk');
+  if (!isAfkTarget && interaction.message?.id) {
+    ctx.repo.clearAfkMessageIfMatch?.(userId, interaction.message.id);
   }
 
   const handler = NS_HANDLERS[ns];

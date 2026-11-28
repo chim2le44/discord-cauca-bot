@@ -1,10 +1,12 @@
 import { backupDatabase, pruneOldBackups, pruneOldQuests } from '../db/database.js';
 import { guildStateKey } from '../db/repositories.js';
+import { AFK_MAX_DURATION_MS } from '../game/afk.js';
 import { activateGoldenHour, getVnDateString, getWeatherState, rotateWeatherIfDue } from '../game/weather.js';
 
 const ACTIVITY_WINDOW_MS = 2 * 3600_000;
 const AUTO_GOLDEN_INTERVAL_MS = 3.5 * 3600_000;
 const AUTO_BOSS_INTERVAL_MS = 5 * 3600_000;
+export const AFK_REFRESH_INTERVAL_MS = 10 * 60_000;
 
 function getVnHour(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -27,6 +29,7 @@ export function startSchedulers({
   onGoldenHourStart = async () => {},
   onBossSpawn = async () => {},
   onBossTimeout = async () => {},
+  onAfkPanelRefresh = async () => {},
   autoStartTimers = true
 }) {
   let ticking = false;
@@ -79,6 +82,33 @@ export function startSchedulers({
             }
           } catch (err) {
             console.error('[Scheduler Guild Error]', guildId, err);
+          }
+        }
+
+        for (const session of repo.listActiveAfkPanels?.() || []) {
+          const capAtMs = session.started_at + AFK_MAX_DURATION_MS;
+          const isCapped = nowMs >= capAtMs;
+          if (isCapped && (session.last_update_at || 0) >= capAtMs) continue;
+
+          const lastAt = session.last_update_at || session.started_at;
+          const dueForInterval = nowMs - lastAt >= AFK_REFRESH_INTERVAL_MS;
+          const dueForCapFinal = isCapped && (session.last_update_at || 0) < capAtMs;
+          if (!dueForInterval && !dueForCapFinal) continue;
+
+          try {
+            const res = await onAfkPanelRefresh({ session, nowMs, isCapped });
+            if (res === false) {
+              repo.clearAfkMessage?.(session.user_id);
+            } else if (res !== null) {
+              repo.setAfkMessage?.(session.user_id, {
+                channelId: session.channel_id,
+                messageId: session.message_id,
+                displayName: session.display_name,
+                lastUpdateAt: nowMs
+              });
+            }
+          } catch (err) {
+            console.error('[Scheduler AFK Refresh Error]', session.user_id, err);
           }
         }
       }

@@ -89,11 +89,14 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
     }
   }
 
+  const nowMs = summary.nowMs || Date.now();
   if (summary.isActive) {
+    const capAtUnix = Math.floor((summary.session.started_at + AFK_MAX_DURATION_MS) / 1000);
+    const nextCatchUnix = Math.floor((nowMs + summary.nextCatchInMs) / 1000);
     const capLabel = summary.isCapped
       ? 'Đã đạt tối đa 08g 00p!'
-      : `còn ${formatDurationHm(summary.remainingMs)}`;
-    const nextText = summary.isCapped ? 'Hãy thu hoạch để tiếp tục!' : `Cá tiếp sau: **${formatRemaining(summary.nextCatchInMs)}**`;
+      : `đầy <t:${capAtUnix}:R>`;
+    const nextText = summary.isCapped ? 'Hãy thu hoạch để tiếp tục!' : `Cá tiếp: <t:${nextCatchUnix}:R>`;
     descLines.push(
       `⏱️ **Thời gian treo:** \`${bar}\` **${formatDurationHm(summary.cappedElapsedMs)} / 08g 00p** *(${capLabel})*`,
       `${summary.weatherState.weather.emoji} **${summary.weatherState.weather.name}**  •  ${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})  •  ⏳ ${nextText}`
@@ -106,7 +109,8 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
   }
 
   if (summary.weatherState.isGoldenHour) {
-    descLines.push(`✨ **Giờ Vàng:** x2 May Mắn & +25% giá bán *(còn ${formatRemaining(summary.weatherState.goldenHourUntil - Date.now())})*`);
+    const ghUnix = Math.floor(summary.weatherState.goldenHourUntil / 1000);
+    descLines.push(`✨ **Giờ Vàng:** x2 May Mắn & +25% giá bán *(hết <t:${ghUnix}:R>)*`);
   }
   if (summary.hasSpeedBuff || summary.hasLuckCharm) {
     const buffs = [];
@@ -138,13 +142,14 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
       ];
 
   const statusTag = summary.isActive ? (summary.isCapped ? 'Đã đầy 8 giờ' : 'Đang treo máy') : 'Đang nghỉ';
+  const footerExtra = summary.isActive ? 'Tự cập nhật 10p/lần' : 'Cá tràn giỏ tự bán';
   return new EmbedBuilder()
     .setColor(summary.isActive ? THEME.craft : THEME.ocean)
     .setTitle(`🌙 Treo Câu AFK · ${zone.emoji} ${zone.name} (${statusTag})`)
     .setDescription(descLines.join('\n'))
     .addFields(fields)
     .setImage(getAssetUrl(ASSET_NAMES.IDLE_GIF))
-    .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)  •  Cá tràn giỏ tự bán` });
+    .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)  •  ${footerExtra}` });
 }
 
 export function getCatchGifName(outcome) {

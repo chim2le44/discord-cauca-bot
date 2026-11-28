@@ -6,15 +6,32 @@ export const data = new SlashCommandBuilder()
   .setDescription('Mở bảng Treo câu AFK với Kafka nhàn rỗi và các chỉ số');
 
 export async function execute(ctx, interaction) {
+  const userId = interaction.user.id;
+  const displayName = interaction.member?.displayName || interaction.user.username;
   const view = buildAfkView(
     ctx,
-    interaction.user.id,
-    interaction.member?.displayName || interaction.user.username,
+    userId,
+    displayName,
     interaction.guildId || ''
   );
+  let sent;
   if (view.files?.length > 0) {
     await interaction.deferReply();
-    return interaction.editReply(view);
+    sent = await interaction.editReply(view);
+  } else {
+    sent = await interaction.reply(view);
   }
-  return interaction.reply(view);
+
+  if (ctx.repo.getAfkSession?.(userId)) {
+    const msgId = sent?.id || (typeof interaction.fetchReply === 'function' ? (await interaction.fetchReply().catch(() => null))?.id : null);
+    if (msgId) {
+      ctx.repo.setAfkMessage?.(userId, {
+        channelId: interaction.channelId || '',
+        messageId: msgId,
+        displayName,
+        lastUpdateAt: Date.now()
+      });
+    }
+  }
+  return sent;
 }

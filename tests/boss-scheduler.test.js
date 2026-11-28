@@ -6,7 +6,8 @@ import path from 'node:path';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { createBossManager } from '../src/game/boss.js';
-import { startSchedulers } from '../src/schedulers/loops.js';
+import { AFK_MAX_DURATION_MS, startAfk } from '../src/game/afk.js';
+import { AFK_REFRESH_INTERVAL_MS, startSchedulers } from '../src/schedulers/loops.js';
 
 test('boss attack enforces 4s cooldown, prevents double-kill payout, and grants top rewards', () => {
   const db = initDatabase(':memory:');
@@ -108,4 +109,55 @@ test('scheduler skips Discord events when client is not ready, preserves backup,
   sched.stop();
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('scheduler refreshes tracked AFK panels every 10m, once at 8h cap, and clears missing messages', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const mgr = createBossManager({ db, repo });
+  const t0 = 1_700_000_000_000;
+
+  startAfk({ db, repo, userId: 'u_afk1', guildId: 'g1', nowMs: t0 });
+  repo.setAfkMessage('u_afk1', { channelId: 'ch1', messageId: 'm1', displayName: 'Minh', lastUpdateAt: t0 });
+
+  startAfk({ db, repo, userId: 'u_gone', guildId: 'g1', nowMs: t0 });
+  repo.setAfkMessage('u_gone', { channelId: 'ch1', messageId: 'm_deleted', displayName: 'Lan', lastUpdateAt: t0 });
+
+  const refreshes = [];
+  const sched = startSchedulers({
+    client: { isReady: () => true },
+    db,
+    repo,
+    bossManager: mgr,
+    onAfkPanelRefresh: async ({ session, isCapped }) => {
+      refreshes.push({ userId: session.user_id, isCapped });
+      if (session.user_id === 'u_gone') return false;
+      return true;
+    },
+    autoStartTimers: false
+  });
+
+  // +5m: nothing due
+  await sched.tickOnce(t0 + 5 * 60_000);
+  assert.equal(refreshes.length, 0);
+
+  // +10m: both fire; u_gone returns false and gets cleared
+  await sched.tickOnce(t0 + AFK_REFRESH_INTERVAL_MS);
+  assert.deepEqual(refreshes, [
+    { userId: 'u_afk1', isCapped: false },
+    { userId: 'u_gone', isCapped: false }
+  ]);
+  assert.equal(repo.getAfkSession('u_gone').message_id, '');
+  assert.equal(repo.getAfkSession('u_afk1').last_update_at, t0 + AFK_REFRESH_INTERVAL_MS);
+
+  // At 8h cap: fires final update once, then stops at 8h+10m
+  await sched.tickOnce(t0 + AFK_MAX_DURATION_MS + 1000);
+  assert.equal(refreshes.length, 3);
+  assert.deepEqual(refreshes[2], { userId: 'u_afk1', isCapped: true });
+
+  await sched.tickOnce(t0 + AFK_MAX_DURATION_MS + 15 * 60_000);
+  assert.equal(refreshes.length, 3);
+
+  sched.stop();
+  db.close();
 });

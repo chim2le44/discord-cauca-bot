@@ -103,9 +103,18 @@ export async function handlePrefixMessage(ctx, message) {
     case 'f':
       await executeCastFlow(ctx, { userId, username, guildId, sendFn, channel: message.channel });
       return true;
-    case 'afk':
-      await sendFn(buildAfkView(ctx, userId, username, guildId));
+    case 'afk': {
+      const sent = await sendFn(buildAfkView(ctx, userId, username, guildId));
+      if (sent?.id && ctx.repo.getAfkSession?.(userId)) {
+        ctx.repo.setAfkMessage?.(userId, {
+          channelId: message.channelId || '',
+          messageId: sent.id,
+          displayName: username,
+          lastUpdateAt: Date.now()
+        });
+      }
       return true;
+    }
     case 'ban': {
       const arg = (parsed.args[0] || '').toLowerCase();
       if (!arg) {

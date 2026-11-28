@@ -128,6 +128,7 @@ export function getAfkSummary(repo, userId, guildId = '', nowMs = Date.now()) {
   const overflowCount = Math.max(0, pendingCatches - bagFree);
 
   return {
+    nowMs,
     isActive,
     session,
     zoneId,

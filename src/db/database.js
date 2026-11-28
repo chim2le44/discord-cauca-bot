@@ -120,7 +120,11 @@ CREATE TABLE IF NOT EXISTS user_afk (
   zone_id TEXT NOT NULL,
   guild_id TEXT NOT NULL DEFAULT '',
   interval_ms INTEGER NOT NULL DEFAULT 0,
-  total_luck INTEGER NOT NULL DEFAULT -1
+  total_luck INTEGER NOT NULL DEFAULT -1,
+  channel_id TEXT NOT NULL DEFAULT '',
+  message_id TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  last_update_at INTEGER NOT NULL DEFAULT 0
 );
 `;
 
@@ -141,11 +145,18 @@ export function initDatabase(dbPath = 'data/cauca.db') {
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA_SQL);
   const afkCols = new Set(db.prepare('PRAGMA table_info(user_afk)').all().map((c) => c.name));
-  if (!afkCols.has('interval_ms')) {
-    db.exec('ALTER TABLE user_afk ADD COLUMN interval_ms INTEGER NOT NULL DEFAULT 0');
-  }
-  if (!afkCols.has('total_luck')) {
-    db.exec('ALTER TABLE user_afk ADD COLUMN total_luck INTEGER NOT NULL DEFAULT -1');
+  const afkMigrations = [
+    ['interval_ms', 'INTEGER NOT NULL DEFAULT 0'],
+    ['total_luck', 'INTEGER NOT NULL DEFAULT -1'],
+    ['channel_id', "TEXT NOT NULL DEFAULT ''"],
+    ['message_id', "TEXT NOT NULL DEFAULT ''"],
+    ['display_name', "TEXT NOT NULL DEFAULT ''"],
+    ['last_update_at', 'INTEGER NOT NULL DEFAULT 0']
+  ];
+  for (const [col, def] of afkMigrations) {
+    if (!afkCols.has(col)) {
+      db.exec(`ALTER TABLE user_afk ADD COLUMN ${col} ${def}`);
+    }
   }
   return db;
 }
