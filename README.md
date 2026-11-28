@@ -1,0 +1,58 @@
+# Bot Câu Cá Discord (`cauca-bot`)
+
+Bot câu cá Discord viết bằng **Node.js (ESM)**, sử dụng **`discord.js` v14** và **`node:sqlite`** tích hợp sẵn (không cần cài cơ sở dữ liệu ngoài), giao diện **100% Tiếng Việt** với hoạt ảnh pixel Kafka.
+
+## Tính năng nổi bật
+
+- **4 lệnh Slash (`/`) gọn nhẹ:**
+  - `/fish` — Bến câu tối giản: quăng cần, mini-game kéo cá quý, giỏ cá & bán cá nhanh.
+  - `/hoso` — Trung tâm chính (hoặc xem hồ sơ người chơi khác): Trang bị, Cửa hàng, Bể cá, Khu vực & Thời tiết, Treo câu AFK, Nhiệm vụ & Điểm danh, Rương & Chế tạo, Bách khoa cá, Danh hiệu, Bảng xếp hạng.
+  - `/afk` — Treo câu tự động tối đa 8 giờ/phiên (bền vững qua SQLite, tự bán cá tràn giỏ, xem sản lượng dự kiến).
+  - `/admin` — Quản trị độc lập theo từng server: khóa kênh câu, chọn kênh sự kiện, gọi Boss, bật Giờ Vàng, xem trạng thái, thưởng/trừ xu & backup SQLite.
+- **Lệnh gõ nhanh dấu chấm (`.`):** `.f` (câu), `.afk` (treo máy), `.ban` (bán cá), `.tui`, `.hoso`, `.shop`, `.daily`, `.nv`, `.beca`, `.ruong`, `.chetao`, `.khu`, `.top`, `.tu`, `.help`.
+- **Hệ thống gameplay đầy đủ:** 5 khu vực câu, thời tiết xoay vòng & Giờ Vàng theo server, Boss Server co-op, Bể cá sinh xu thụ động 24h, rương kho báu & chế tạo buff/mồi.
+- **An toàn vận hành:** Giao dịch SQLite nguyên tử (`BEGIN IMMEDIATE`), khóa tiến trình `.cauca.lock` chống chạy trùng, phân quyền Chủ bot (`OWNER_IDS` + chủ ứng dụng Discord) cho lệnh `/admin thuong` & `/admin backup`, tự động sao lưu hằng ngày lúc 04:00 (giờ VN).
+
+## Yêu cầu hệ thống
+
+- **Node.js `>= 22.16.0`** (dùng sẵn `node:sqlite` và `backup()` tích hợp).
+- Tài khoản Bot Discord đã bật **Message Content Intent** trong Discord Developer Portal (để dùng lệnh dấu chấm `.f`, `.afk`...).
+
+## Cài đặt nhanh
+
+Xem hướng dẫn từng bước cho người mới tại [HUONG-DAN-CAI-DAT.md](./HUONG-DAN-CAI-DAT.md).
+
+```bash
+# 1. Cài đặt thư viện
+npm install
+
+# 2. Tạo file cấu hình từ mẫu và điền DISCORD_TOKEN
+cp .env.example .env
+
+# 3. Chạy bot (tự khởi tạo SQLite và đồng bộ lệnh "/")
+npm start
+```
+
+> Trên Windows, bạn có thể nháy đúp chuột vào `chay-bot.bat` để tự động tạo `.env`, cài thư viện và khởi động bot.
+
+## Treo bot 24/7 (VPS / Docker)
+
+- **PM2:**
+  ```bash
+  npm ci --omit=dev
+  pm2 start ecosystem.config.cjs
+  pm2 save
+  ```
+- **Docker:**
+  ```bash
+  docker build -t cauca-bot .
+  docker run -d --name cauca-bot --restart unless-stopped --env-file .env -v $(pwd)/data:/app/data cauca-bot
+  ```
+
+## Kiểm thử & Bảo mật
+
+- Chạy toàn bộ bộ kiểm thử tích hợp sẵn (`node --test`):
+  ```bash
+  npm test
+  ```
+- File `.env` và thư mục `data/` (chứa `cauca.db`, bản sao lưu và `.cauca.lock`) đã được loại trừ khỏi Git qua `.gitignore` — **không bao giờ commit token hoặc dữ liệu người chơi**.

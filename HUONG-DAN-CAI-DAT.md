@@ -13,7 +13,7 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 4. Lấy **DISCORD_TOKEN** & Bật quyền đọc lệnh `.f`:
    - Chuyển sang tab **Bot** ở menu bên trái.
    - Bấm **Reset Token** → xác nhận → bấm **Copy** để lưu lại `DISCORD_TOKEN` *(giữ bí mật tuyệt đối, không gửi cho ai)*.
-   - Cuộn xuống mục **Privileged Gateway Intents** → **BẬT (gạt sang xanh)** công tắc **Message Content Intent** → bấm **Save Changes** ở cuối trang. *(Bắt buộc phải bật thì lệnh `.f`, `.ban`, `.tui` mới hoạt động!).*
+   - Cuộn xuống mục **Privileged Gateway Intents** → **BẬT (gạt sang xanh)** công tắc **Message Content Intent** → bấm **Save Changes** ở cuối trang. *(Bắt buộc phải bật thì lệnh `.f`, `.afk`, `.ban`, `.tui` mới hoạt động!).*
 5. Mời Bot vào Server của bạn:
    - Chuyển sang tab **OAuth2** → **URL Generator**.
    - Ở khung **Scopes**, tick chọn cả 2 ô: `bot` và `applications.commands`.
@@ -30,7 +30,7 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 ## Phần 2: Điền File `.env` (Chỉ cần đúng Token!)
 
-1. Mở thư mục `d:\cauca`, sao chép file `.env.example` thành `.env` (hoặc chạy thẳng `chay-bot.bat` ở Phần 3 để bot tự tạo giúp bạn).
+1. Mở thư mục dự án, sao chép file `.env.example` thành `.env` (hoặc chạy thẳng `chay-bot.bat` ở Phần 3 để bot tự tạo giúp bạn).
    - *Mẹo Windows:* File `.env` hiện biểu tượng Notepad/Sổ tay là **hoàn toàn bình thường**, máy vẫn đọc bình thường!
 2. Mở file `.env` bằng Notepad và dán `DISCORD_TOKEN` vào *(các dòng `CLIENT_ID`, `GUILD_ID` có thể bỏ qua hoặc để trống — bot sẽ tự đồng bộ lệnh `/` ngay khi bật)*:
    ```env
@@ -42,9 +42,9 @@ Bạn không cần biết lập trình — chỉ cần làm đúng theo từng b
 
 ## Phần 3: Chạy Thử Trên Máy Tính Windows (1 Click)
 
-1. Nháy đúp chuột vào file **`chay-bot.bat`** trong thư mục `d:\cauca`.
+1. Nháy đúp chuột vào file **`chay-bot.bat`** trong thư mục dự án.
 2. Lần đầu chạy, script sẽ tự cài thư viện, bật bot và **tự đồng bộ toàn bộ lệnh `/`** lên server của bạn.
-3. Khi màn hình hiện `🎣 Bot câu cá đã sẵn sàng...` và `✅ Đã tự động đồng bộ...` là thành công!
+3. Khi màn hình hiện `🎣 Bot câu cá đã sẵn sàng...` và `✅ Đã tự động đồng bộ...` là thành công! (Dùng `/fish` để câu tay, `/hoso` làm trung tâm quản lý, hoặc `/afk` / `.afk` để treo câu tự động tối đa 8 giờ).
 
 ---
 
