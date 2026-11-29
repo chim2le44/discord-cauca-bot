@@ -4,6 +4,27 @@ export function guildStateKey(guildId, key) {
   return guildId ? `guild:${guildId}:${key}` : key;
 }
 
+export const BAG_FILTERS = {
+  all: { code: 'all', label: 'Tất cả', sql: '' },
+  unl: { code: 'unl', label: 'Chưa khóa', sql: 'AND locked = 0' },
+  lck: { code: 'lck', label: 'Đang khóa 🔒', sql: 'AND locked = 1' },
+  gia: { code: 'gia', label: 'Khổng Lồ 👑', sql: 'AND is_giant = 1' },
+  rar: { code: 'rar', label: 'Hiếm trở lên 🔵+', sql: "AND rarity IN ('rare', 'epic', 'legendary', 'mythic')" }
+};
+
+export const BAG_SORTS = {
+  new: { code: 'new', label: 'Mới nhất', sql: 'id DESC' },
+  pd: { code: 'pd', label: 'Giá cao → thấp', sql: 'price DESC, id DESC' },
+  pa: { code: 'pa', label: 'Giá thấp → cao', sql: 'price ASC, id ASC' },
+  wd: { code: 'wd', label: 'Nặng nhất', sql: 'weight DESC, id DESC' }
+};
+
+function resolveBagQueryParts(filter, sort) {
+  const f = BAG_FILTERS[filter] || BAG_FILTERS.all;
+  const s = BAG_SORTS[sort] || BAG_SORTS.new;
+  return { filterMeta: f, sortMeta: s };
+}
+
 const ALLOWED_USER_FIELDS = new Set([
   'coins', 'xp', 'level', 'current_zone', 'unlocked_zones',
   'equipped_rod', 'equipped_line', 'equipped_hook', 'equipped_bait',
@@ -187,16 +208,32 @@ export function createRepositories(db) {
     return Number(res.lastInsertRowid);
   }
 
-  function listBagFish(userId, { limit = 10, offset = 0, inAquarium = 0 } = {}) {
-    return listBagFishStmt.all(userId, inAquarium, limit, offset);
+  function listBagFish(userId, { limit = 10, offset = 0, inAquarium = 0, filter = 'all', sort = 'new' } = {}) {
+    const { filterMeta, sortMeta } = resolveBagQueryParts(filter, sort);
+    if (filterMeta.code === 'all' && sortMeta.code === 'new') {
+      return listBagFishStmt.all(userId, inAquarium, limit, offset);
+    }
+    return db.prepare(`
+      SELECT * FROM inventory_fish
+      WHERE user_id = ? AND in_aquarium = ? ${filterMeta.sql}
+      ORDER BY ${sortMeta.sql}
+      LIMIT ? OFFSET ?
+    `).all(userId, inAquarium, limit, offset);
   }
 
   function listAquariumCandidates(userId, limit = 25) {
     return listAquariumCandidatesStmt.all(userId, limit);
   }
 
-  function countBagFish(userId, inAquarium = 0) {
-    return countBagFishStmt.get(userId, inAquarium).cnt;
+  function countBagFish(userId, inAquarium = 0, filter = 'all') {
+    const { filterMeta } = resolveBagQueryParts(filter, 'new');
+    if (filterMeta.code === 'all') {
+      return countBagFishStmt.get(userId, inAquarium).cnt;
+    }
+    return db.prepare(`
+      SELECT COUNT(*) AS cnt FROM inventory_fish
+      WHERE user_id = ? AND in_aquarium = ? ${filterMeta.sql}
+    `).get(userId, inAquarium).cnt;
   }
 
   function getFishById(userId, rowId) {
