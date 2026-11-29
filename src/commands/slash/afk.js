@@ -23,7 +23,10 @@ export async function execute(ctx, interaction) {
   }
 
   if (ctx.repo.getAfkSession?.(userId)) {
-    const msgId = sent?.id || (typeof interaction.fetchReply === 'function' ? (await interaction.fetchReply().catch(() => null))?.id : null);
+    let msgId = sent?.id && sent.id !== interaction.id ? sent.id : null;
+    if (!msgId && typeof interaction.fetchReply === 'function') {
+      msgId = (await interaction.fetchReply().catch(() => null))?.id || null;
+    }
     if (msgId) {
       ctx.repo.setAfkMessage?.(userId, {
         channelId: interaction.channelId || '',

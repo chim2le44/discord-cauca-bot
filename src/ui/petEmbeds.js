@@ -60,14 +60,15 @@ export function buildPetHubViewPayload({ username, userId = user?.user_id, user,
   const pStats = computePetStats(activePet);
   const eff = getEffectiveStamina(activePet, nowMs);
   const el = ELEMENT_MAP[pStats.species.element];
+  const fmtPct = (v) => Number((v * 100).toFixed(1));
   const passiveParts = [];
   if (bonuses.luckBonus > 0) passiveParts.push(`+${bonuses.luckBonus} Luck`);
-  if (bonuses.giantBonus > 0) passiveParts.push(`+${(bonuses.giantBonus * 100).toFixed(1)}% Khổng Lồ`);
+  if (bonuses.giantBonus > 0) passiveParts.push(`+${fmtPct(bonuses.giantBonus)}% Khổng Lồ`);
   if (bonuses.cooldownReductionMs > 0) passiveParts.push(`-${bonuses.cooldownReductionMs}ms hồi chiêu`);
-  if (bonuses.sellBonus > 0) passiveParts.push(`+${(bonuses.sellBonus * 100).toFixed(0)}% giá bán`);
-  if (bonuses.aquariumBonus > 0) passiveParts.push(`+${(bonuses.aquariumBonus * 100).toFixed(0)}% xu Bể cá`);
+  if (bonuses.sellBonus > 0) passiveParts.push(`+${fmtPct(bonuses.sellBonus)}% giá bán`);
+  if (bonuses.aquariumBonus > 0) passiveParts.push(`+${fmtPct(bonuses.aquariumBonus)}% xu Bể cá`);
   if (bonuses.afkSpeedBonusMs > 0) passiveParts.push(`-${Math.round(bonuses.afkSpeedBonusMs / 1000)}s AFK`);
-  if (bonuses.chestBonus > 0) passiveParts.push(`+${(bonuses.chestBonus * 100).toFixed(0)}% Rương`);
+  if (bonuses.chestBonus > 0) passiveParts.push(`+${fmtPct(bonuses.chestBonus)}% Rương`);
 
   const gearList = [activePet.equip_collar, activePet.equip_armor, activePet.equip_crest]
     .map((id) => (id ? `${getItemMeta(id).emoji} ${getItemMeta(id).name}` : '*Trống*'))

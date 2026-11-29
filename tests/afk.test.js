@@ -363,5 +363,21 @@ test('AFK panel renders live Discord timestamps, tracks messageId, and detaches 
   assert.equal(repo.getAfkSession('u_track').message_id, '');
   assert.equal(repo.listActiveAfkPanels().length, 0);
 
+  // Slash /afk in CDN mode returns InteractionResponse whose .id === interaction.id; must fetch real message ID
+  const { execute: executeAfk } = await import('../src/commands/slash/afk.js');
+  await executeAfk(
+    { db, repo },
+    {
+      id: 'inter_afk_999',
+      user: { id: 'u_track', username: 'Minh' },
+      member: { displayName: 'Minh' },
+      channelId: 'ch_afk_slash',
+      guildId: 'g1',
+      reply: async () => ({ id: 'inter_afk_999' }),
+      fetchReply: async () => ({ id: 'real_msg_888' })
+    }
+  );
+  assert.equal(repo.getAfkSession('u_track').message_id, 'real_msg_888');
+
   db.close();
 });

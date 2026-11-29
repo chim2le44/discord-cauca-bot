@@ -34,19 +34,11 @@ import {
   buildTitleView,
   buildZoneView,
   executeCastFlow,
-  toUpdatePayload
+  toUpdatePayload,
+  updateInPlace
 } from './views.js';
 import { buildPetHubView } from './petViews.js';
 import { PET_NS_HANDLERS } from './petRouter.js';
-
-async function updateInPlace(interaction, view) {
-  const payload = toUpdatePayload(view);
-  if (payload.files.length > 0 && typeof interaction.deferUpdate === 'function' && typeof interaction.editReply === 'function') {
-    await interaction.deferUpdate();
-    return interaction.editReply(payload);
-  }
-  return interaction.update(payload);
-}
 
 async function handleFish({ ctx, interaction, action, userId, username, guildId }) {
   if (action === 'cast') {

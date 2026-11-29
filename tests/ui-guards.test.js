@@ -243,6 +243,23 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
   });
   assert.ok(inspectV2Components(guildAdminReply.components).textContents.join('\n').includes('/admin'));
 
+  // Cold-start ownerIds fallback: empty ownerIds triggers ctx.resolveOwners() on .hd
+  const coldOwnerIds = new Set();
+  let coldOwnerReply = null;
+  await handlePrefixMessage(
+    { db, repo, ownerIds: coldOwnerIds, resolveOwners: async () => { coldOwnerIds.add('owner_cold'); } },
+    {
+      author: { id: 'owner_cold', username: 'OwnerCold', bot: false },
+      member: { displayName: 'OwnerCold', permissions: { has: () => false } },
+      guild: { id: 'g1' },
+      guildId: 'g1',
+      channelId: 'ch1',
+      content: '.hd',
+      reply: async (p) => { coldOwnerReply = p; }
+    }
+  );
+  assert.ok(inspectV2Components(coldOwnerReply.components).textContents.join('\n').includes('/admin'));
+
   // Prefix .f and .hoso preserve IsComponentsV2 flag
   let fReply = null;
   await handlePrefixMessage(ctx, {
@@ -397,7 +414,7 @@ test('Task 2: fishing, minigame, catchResult, bag, sell, rare spotlight, and blo
     bagCount: 2
   });
   const commonStats = assertValidV2Payload(commonCatch);
-  assert.equal(commonCatch.components[0].toJSON().components.some((c) => c.type === 12), false); // Section+Thumb, no MediaGallery
+  assert.equal(commonCatch.components[0].toJSON().components.some((c) => c.type === 12), true); // Keep fixed full-width MediaGallery
   assert.ok(commonStats.mediaUrls.some((u) => u.includes('kafka_catch.gif')));
 
   const missedCatch = buildCatchResultView({
@@ -406,7 +423,7 @@ test('Task 2: fishing, minigame, catchResult, bag, sell, rare spotlight, and blo
     outcome: { caught: false, xpGained: 4, leveledUp: false, fish: FISH_MAP.ca_ro }
   });
   assertValidV2Payload(missedCatch);
-  assert.equal(missedCatch.components[0].toJSON().components.some((c) => c.type === 12), false);
+  assert.equal(missedCatch.components[0].toJSON().components.some((c) => c.type === 12), true);
 
   repo.addFish('u_v2', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 25, isGiant: false, locked: false });
   assertValidV2Payload(buildBagView({ db, repo }, 'u_v2', 'Minh', 1));

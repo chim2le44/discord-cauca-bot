@@ -177,7 +177,7 @@ export async function execute(ctx, interaction) {
     if (!res.ok) {
       const errMsg = res.reason === 'boss_active'
         ? '⚠️ Server này hiện đã có một Boss khác đang chiến đấu rồi!'
-        : `❌ Không thể gửi thông báo Boss vào <#${targetChannel.id}>. Hãy kiểm tra quyền gửi tin nhắn/nhúng Embed của bot!`;
+        : `❌ Không thể gửi thông báo Boss vào <#${targetChannel.id}>. Hãy kiểm tra quyền gửi tin nhắn/đính kèm của bot!`;
       return interaction.reply({ content: errMsg, flags: MessageFlags.Ephemeral });
     }
     repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: `${res.bossState.boss.id} | guild:${guildId}` });

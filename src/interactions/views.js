@@ -44,6 +44,18 @@ export function toUpdatePayload(view) {
   return toV2UpdatePayload(view);
 }
 
+/**
+ * Cập nhật tương tác tại chỗ, tự deferUpdate nếu cần gửi file đính kèm (ASSET_BASE_URL=local).
+ */
+export async function updateInPlace(interaction, view) {
+  const payload = toUpdatePayload(view);
+  if (payload.files.length > 0 && typeof interaction.deferUpdate === 'function' && typeof interaction.editReply === 'function') {
+    await interaction.deferUpdate();
+    return interaction.editReply(payload);
+  }
+  return interaction.update(payload);
+}
+
 export function buildDashboardView(ctx, userId, username, guildId = '') {
   const nowMs = Date.now();
   const user = ctx.repo.getOrCreateUser(userId, nowMs);

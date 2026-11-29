@@ -183,22 +183,14 @@ export function buildFishDashboardView({ username, user, userId = user?.user_id,
 
 export function buildCatchResultView({ username, userId, outcome, baitUsed = null, newlyUnlockedTitles = [], user = null, bagCount = null }) {
   if (!outcome.caught) {
-    const bodyLines = [
-      `Con **${outcome.fish.emoji} ${outcome.fish.name}** quá khỏe và đã giật đứt dây!`,
-      `✨ An ủi: **+${outcome.xpGained} XP** · **+1 🌲 Gỗ Trôi Cổ**`
-    ];
-    if (outcome.leveledUp) {
-      bodyLines.push(`🎉 **Lên cấp ${outcome.newLevel}!** (+${formatCoins(outcome.levelUpCoins)} xu)`);
-    }
+    const rewardLine = `✨ An ủi: **+${outcome.xpGained} XP** · **+1 🌲 Gỗ Trôi Cổ**${outcome.leveledUp ? ` · 🎉 **Lên cấp ${outcome.newLevel}!** (+${formatCoins(outcome.levelUpCoins)} xu)` : ''}`;
     const c = card(THEME.muted, [
-      sectionThumb(
-        [
-          `### 💨 Hụt Mất Rồi · ${username}`,
-          bodyLines.join('\n'),
-          `-# ${username} · Nâng cấp dây hoặc lưỡi câu để dễ kéo hơn`
-        ],
-        getAssetUrl(ASSET_NAMES.IDLE_PNG)
-      ),
+      text(`## 💨 Hụt Mất Rồi · ${outcome.fish.emoji} ${outcome.fish.name}`),
+      subtext(`Con cá quá khỏe và đã giật đứt dây câu!`),
+      sep(),
+      text(rewardLine),
+      gallery([getAssetUrl(ASSET_NAMES.IDLE_PNG)]),
+      subtext(`${username} · Nâng cấp dây hoặc lưỡi câu để dễ kéo hơn`),
       sep(),
       ...buildDashboardComponents(userId)
     ]);
@@ -227,33 +219,20 @@ export function buildCatchResultView({ username, userId, outcome, baitUsed = nul
   if (baitUsed && !baitUsed.isInfinite) footerParts.push(`🐛 Dùng 1 ${baitUsed.name}`);
   if (user && bagCount !== null) footerParts.push(`🎒 ${bagCount}/${user.bag_capacity}`);
   const statsLine = `⚖️ **${row.weight} kg** · 💰 **${formatCoins(row.price)} xu** · ✨ **+${outcome.xpGained} XP**`;
-
   const gifName = getCatchGifName(outcome);
-  const isBigShowcase = ['epic', 'legendary', 'mythic'].includes(outcome.fish.rarity) || Boolean(row.is_giant);
 
-  if (isBigShowcase) {
-    const items = [
-      text(`## ${rarity.emoji} ${outcome.fish.emoji} ${outcome.fish.name}${giantTag}`),
-      text(statsLine),
-      notes.length > 0 ? subtext(notes.join(' · ')) : null,
-      gallery([getAssetUrl(gifName)]),
-      subtext(footerParts.join(' · ')),
-      sep(),
-      ...buildDashboardComponents(userId)
-    ];
-    return v2Payload({
-      components: [card(rarity.color, items)],
-      files: getUniqueAssetFiles(gifName)
-    });
-  }
-
-  const thumbLines = [
-    `### ${rarity.emoji} ${outcome.fish.emoji} ${outcome.fish.name}`,
-    statsLine + (notes.length > 0 ? `\n${notes.join(' · ')}` : ''),
-    `-# ${footerParts.join(' · ')}`
+  const items = [
+    text(`## ${rarity.emoji} ${outcome.fish.emoji} ${outcome.fish.name}${giantTag}`),
+    notes.length > 0 ? subtext(notes.join(' · ')) : null,
+    sep(),
+    text(statsLine),
+    gallery([getAssetUrl(gifName)]),
+    subtext(footerParts.join(' · ')),
+    sep(),
+    ...buildDashboardComponents(userId)
   ];
   return v2Payload({
-    components: [card(rarity.color, [sectionThumb(thumbLines, getAssetUrl(gifName)), sep(), ...buildDashboardComponents(userId)])],
+    components: [card(rarity.color, items)],
     files: getUniqueAssetFiles(gifName)
   });
 }

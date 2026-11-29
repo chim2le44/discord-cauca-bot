@@ -19,7 +19,7 @@ import {
 } from '../game/pet.js';
 import { formatCoins } from '../ui/theme.js';
 import { buildArenaBattleView, buildArenaInviteView, buildHuntResultView, buildHuntSessionView } from '../ui/petEmbeds.js';
-import { toUpdatePayload } from './views.js';
+import { updateInPlace as updatePetInPlace } from './views.js';
 import {
   buildArenaPveView,
   buildHuntPrepView,
@@ -34,15 +34,6 @@ import {
 
 function getItemMeta(id) {
   return ITEM_MAP[id] || PET_ITEM_MAP[id] || { name: id, emoji: '📦' };
-}
-
-async function updatePetInPlace(interaction, view) {
-  const payload = toUpdatePayload(view);
-  if (payload.files.length > 0 && typeof interaction.deferUpdate === 'function' && typeof interaction.editReply === 'function') {
-    await interaction.deferUpdate();
-    return interaction.editReply(payload);
-  }
-  return interaction.update(payload);
 }
 
 async function handlePet({ ctx, interaction, action, parts, userId, username, guildId }) {

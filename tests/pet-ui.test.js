@@ -62,13 +62,17 @@ test('pet, hunt, and arena UI builders stay within Discord V2 limits and use exp
   };
   const user = { user_id: 'u1', coins: 5000, current_zone: 'ao_lang', unlocked_zones: '["ao_lang"]', active_pet_id: 1, pet_capacity: 6 };
   const stats = { elo: 1150, pvp_wins: 4, pvp_losses: 1, pve_wins: 3, daily_hunts: 2, daily_pve_rewards: 2, daily_pvp_rewards: 1 };
-  const bonuses = { luckBonus: 18, giantBonus: 0.02, cooldownReductionMs: 0, sellBonus: 0.05, aquariumBonus: 0.06, afkSpeedBonusMs: 0, chestBonus: 0, weatherMatched: true };
+  const bonuses = { luckBonus: 18, giantBonus: 0.02, cooldownReductionMs: 0, sellBonus: 0.025, aquariumBonus: 0.025, afkSpeedBonusMs: 0, chestBonus: 0.0375, weatherMatched: true };
 
   const hubPayload = buildPetHubViewPayload({ username: 'Minh', userId: 'u1', user, activePet: samplePet, stats, bonuses, petCount: 1 });
   const hubStats = assertValidV2(hubPayload);
   assert.equal(hubPayload.components[0].data.accent_color, ELEMENT_MAP.water.color);
   assert.ok(hubStats.mediaUrls.some((u) => u.includes('pet_dragon_tide.png')));
-  assert.ok(hubStats.textContents.join('\n').includes('Hợp thời tiết ×1.25'));
+  const hubTxt = hubStats.textContents.join('\n');
+  assert.ok(hubTxt.includes('Hợp thời tiết ×1.25'));
+  assert.ok(hubTxt.includes('+2.5% giá bán'));
+  assert.ok(hubTxt.includes('+2.5% xu Bể cá'));
+  assert.ok(hubTxt.includes('+3.8% Rương'));
 
   const hubNoPet = buildPetHubViewPayload({ username: 'Minh', userId: 'u1', user: { ...user, active_pet_id: 0 }, activePet: null, stats, bonuses, petCount: 0 });
   assertValidV2(hubNoPet);

@@ -161,6 +161,9 @@ export async function handlePrefixMessage(ctx, message) {
       return true;
     }
     case 'help': {
+      if (!isBotOwner(userId, ctx.ownerIds) && ctx.ownerIds?.size === 0 && typeof ctx.resolveOwners === 'function') {
+        await ctx.resolveOwners().catch(() => {});
+      }
       const isAdmin = isAdminMember(message.member) || isBotOwner(userId, ctx.ownerIds);
       await sendFn(buildHelpView({ isAdmin }));
       return true;
