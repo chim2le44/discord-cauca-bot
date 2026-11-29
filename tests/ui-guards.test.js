@@ -12,12 +12,33 @@ import {
   extractOwnerId,
   isAdminMember
 } from '../src/interactions/guards.js';
-import { formatCoins, renderProgressBar, buildFishDashboardEmbed, buildHelpEmbed } from '../src/ui/embeds.js';
+import { formatCoins, renderProgressBar, buildHelpEmbed } from '../src/ui/embeds.js';
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, PET_ASSET_NAMES, getAssetPath, getPetAssetName, getHuntResultGifName } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
 import { handlePrefixMessage, parsePrefixCommand } from '../src/commands/prefix/index.js';
-import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
+import { buildDashboardView, buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
+import { inspectV2Components } from '../src/ui/v2.js';
+
+export function assertValidV2Payload(payload, { allowEphemeral = false } = {}) {
+  assert.ok(Boolean(payload.flags & MessageFlags.IsComponentsV2), 'missing MessageFlags.IsComponentsV2');
+  if (!allowEphemeral) {
+    assert.equal(Boolean(payload.flags & MessageFlags.Ephemeral), false, 'unexpected Ephemeral flag');
+  }
+  assert.equal('content' in payload && payload.content !== undefined, false, 'V2 payload must omit content');
+  assert.equal('embeds' in payload && payload.embeds !== undefined, false, 'V2 payload must omit embeds');
+  const stats = inspectV2Components(payload.components);
+  assert.ok(stats.componentCount >= 1 && stats.componentCount <= 40, `componentCount=${stats.componentCount} out of 1..40`);
+  assert.ok(stats.textLength <= 4000, `textLength=${stats.textLength} > 4000`);
+  assert.deepEqual(stats.duplicateCustomIds, [], `duplicate customIds: ${stats.duplicateCustomIds.join(', ')}`);
+  for (const row of stats.actionRows) {
+    assert.ok(row.components.length >= 1 && row.components.length <= 5, 'ActionRow child count out of 1..5');
+    for (const c of row.components) {
+      if (c.options) assert.ok(c.options.length >= 1 && c.options.length <= 25, 'Select options out of 1..25');
+    }
+  }
+  return stats;
+}
 
 test('channel restriction opens when empty, restricts when configured, respects UseApplicationCommands, and migrates legacy channels', async () => {
   const db = initDatabase(':memory:');
@@ -104,15 +125,6 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   assert.equal(formatCoins(12500), '12,500');
   assert.equal(renderProgressBar(50, 100, 10).length, 10);
 
-  const embed = buildFishDashboardEmbed({
-    username: 'Minh',
-    user: { coins: 4250, level: 7, xp: 340, bag_capacity: 150, current_zone: 'song_lon', equipped_rod: 'rod_carbon', equipped_line: 'line_braid', equipped_hook: 'hook_steel', equipped_bait: 'bait_shrimp' },
-    bagCount: 42, baitQty: 12,
-    weatherState: { weather: { name: 'Mưa Rào', emoji: '🌧️', description: '+20 May Mắn' }, isGoldenHour: false },
-    xpNeeded: 500
-  });
-  assert.ok(embed.data.image.url.includes('kafka_idle.gif'));
-
   const dashRows = buildDashboardComponents('u1');
   assert.equal(dashRows.length, 1);
   assert.equal(dashRows[0].components.length, 4);
@@ -126,6 +138,10 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
 
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
+  const dashView = buildDashboardView({ db, repo }, 'u1', 'Minh', 'g1');
+  const dashStats = assertValidV2Payload(dashView);
+  assert.ok(dashStats.mediaUrls.some((u) => u.includes('kafka_idle.gif')));
+
   const selfView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: true });
   assert.equal(selfView.components.length, 2);
   assert.equal(selfView.files.length, 0);
@@ -292,4 +308,90 @@ test('Task 1: theme, V2 primitives, asset deduplication, and Unicode <= 12.0 emo
     }
   }
   assert.deepEqual(badEmojis, []);
+});
+
+test('Task 2: fishing, minigame, catchResult, bag, sell, rare spotlight, and block alerts use Components V2', async () => {
+  const {
+    buildMinigameView, buildCatchResultView, buildSellReceiptView,
+    buildRareCatchSpotlightView, buildAfkBlockedView, buildBagFullView
+  } = await import('../src/ui/embeds.js');
+  const { buildBagView, buildSellPromptView } = await import('../src/interactions/views.js');
+  const { FISH_MAP } = await import('../src/data/fish.js');
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u_v2');
+
+  const mgView = buildMinigameView({
+    username: 'Minh',
+    userId: 'u_v2',
+    session: { sequence: ['left', 'up', 'right'], stepIndex: 1, mistakes: 0, maxMistakes: 2, expiresAt: Date.now() + 10_000 },
+    fish: FISH_MAP.ca_koi_hoang_kim
+  });
+  const mgStats = assertValidV2Payload(mgView);
+  assert.ok(mgStats.mediaUrls.some((u) => u.includes('kafka_bite.gif')));
+
+  const rareCatch = buildCatchResultView({
+    username: 'Minh',
+    userId: 'u_v2',
+    outcome: {
+      caught: true, xpGained: 115, isPersonalRecord: true, leveledUp: false,
+      fish: FISH_MAP.ca_koi_hoang_kim,
+      fishRow: { weight: 8.5, price: 620, locked: 1, is_giant: 0 }
+    },
+    user: { bag_capacity: 150 },
+    bagCount: 1
+  });
+  const rareStats = assertValidV2Payload(rareCatch);
+  assert.equal(rareCatch.components[0].toJSON().components.some((c) => c.type === 12), true); // MediaGallery for legendary
+  assert.ok(rareStats.mediaUrls.some((u) => u.includes('kafka_rare.gif')));
+
+  const commonCatch = buildCatchResultView({
+    username: 'Minh',
+    userId: 'u_v2',
+    outcome: {
+      caught: true, xpGained: 10, isPersonalRecord: false, leveledUp: false,
+      fish: FISH_MAP.ca_ro,
+      fishRow: { weight: 0.4, price: 22, locked: 0, is_giant: 0 }
+    },
+    user: { bag_capacity: 150 },
+    bagCount: 2
+  });
+  const commonStats = assertValidV2Payload(commonCatch);
+  assert.equal(commonCatch.components[0].toJSON().components.some((c) => c.type === 12), false); // Section+Thumb, no MediaGallery
+  assert.ok(commonStats.mediaUrls.some((u) => u.includes('kafka_catch.gif')));
+
+  const missedCatch = buildCatchResultView({
+    username: 'Minh',
+    userId: 'u_v2',
+    outcome: { caught: false, xpGained: 4, leveledUp: false, fish: FISH_MAP.ca_ro }
+  });
+  assertValidV2Payload(missedCatch);
+  assert.equal(missedCatch.components[0].toJSON().components.some((c) => c.type === 12), false);
+
+  repo.addFish('u_v2', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 25, isGiant: false, locked: false });
+  assertValidV2Payload(buildBagView({ db, repo }, 'u_v2', 'Minh', 1));
+  assertValidV2Payload(buildSellPromptView({ db, repo }, 'u_v2', 'g1'));
+  assertValidV2Payload(buildSellReceiptView({ res: { soldCount: 1, totalCoins: 25, multiplier: 1, newBalance: 225 }, userId: 'u_v2' }));
+
+  const spot = buildRareCatchSpotlightView({
+    username: 'Minh',
+    outcome: {
+      caught: true,
+      fish: FISH_MAP.ca_koi_hoang_kim,
+      fishRow: { weight: 9.2, price: 700, is_giant: 1 }
+    },
+    zoneName: 'Ao Làng'
+  });
+  const spotStats = assertValidV2Payload(spot);
+  assert.ok(spotStats.textContents.join('\n').includes('KHỔNG LỒ'));
+
+  const afkAlert = buildAfkBlockedView('u_v2');
+  assertValidV2Payload(afkAlert, { allowEphemeral: true });
+  assert.equal(Boolean(afkAlert.flags & MessageFlags.Ephemeral), true);
+
+  const bagAlert = buildBagFullView({ bagCount: 150, bagCapacity: 150, ownerId: 'u_v2' });
+  assertValidV2Payload(bagAlert, { allowEphemeral: true });
+  assert.equal(Boolean(bagAlert.flags & MessageFlags.Ephemeral), true);
+
+  db.close();
 });

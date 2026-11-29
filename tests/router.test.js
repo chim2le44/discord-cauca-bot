@@ -5,7 +5,8 @@ import { initDatabase } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { parsePrefixCommand, handlePrefixMessage } from '../src/commands/prefix/index.js';
 import { handleComponentInteraction } from '../src/interactions/router.js';
-import { executeCastFlow } from '../src/interactions/views.js';
+import { broadcastRareCatchIfNeeded, executeCastFlow } from '../src/interactions/views.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 import { createMinigameManager } from '../src/game/minigame.js';
 import { castRod } from '../src/game/fishing.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../src/game/quests.js';
@@ -174,7 +175,10 @@ test('E2E minigame win via router uses single-hop update in CDN mode and updates
   assert.equal(updates, 3);
   assert.equal(deferred, 0);
   assert.equal(lastUpdated.files.length, 0);
-  assert.ok(lastUpdated.embeds[0].data.image.url.startsWith('https://'));
+  assert.equal(Boolean(lastUpdated.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('embeds' in lastUpdated && lastUpdated.embeds !== undefined, false);
+  const mgUrls = inspectV2Components(lastUpdated.components).mediaUrls;
+  assert.ok(mgUrls.some((u) => u.startsWith('https://')));
   assert.equal(repo.countBagFish('u_e2e', 0), 1);
   assert.equal(minigameManager.hasActiveSession('u_e2e'), false);
   db.close();
@@ -242,7 +246,9 @@ test('slash commands reply directly without defer in CDN mode, defer in local mo
     });
     assert.equal(deferred, 0, `${name} should reply directly in CDN mode`);
     assert.equal(replied.files.length, 0);
-    const imgUrl = replied.embeds[0].data.image?.url || replied.embeds[0].data.thumbnail?.url;
+    const imgUrl = replied.embeds
+      ? (replied.embeds[0].data.image?.url || replied.embeds[0].data.thumbnail?.url)
+      : inspectV2Components(replied.components).mediaUrls[0];
     assert.ok(imgUrl?.startsWith('https://'), `${name} should use CDN image URL`);
   }
 
@@ -260,7 +266,8 @@ test('slash commands reply directly without defer in CDN mode, defer in local mo
     });
     assert.equal(localDeferred, 1);
     assert.equal(localEdited.files.length, 1);
-    assert.ok(localEdited.embeds[0].data.image.url.startsWith('attachment://'));
+    assert.equal(Boolean(localEdited.flags & MessageFlags.IsComponentsV2), true);
+    assert.ok(inspectV2Components(localEdited.components).mediaUrls.some((u) => u.startsWith('attachment://')));
   } finally {
     if (prevAssetEnv === undefined) delete process.env.ASSET_BASE_URL;
     else process.env.ASSET_BASE_URL = prevAssetEnv;
@@ -388,5 +395,55 @@ test('boss:attack router reports petAssist in both throttled reply and killing-b
   assert.equal(killFollowUp.flags, MessageFlags.Ephemeral);
   assert.ok(killFollowUp.content.includes('Cua Chiến'));
   assert.ok(killFollowUp.content.includes('phụ công'));
+  db.close();
+});
+
+test('sell:all, block alerts, and rare catch spotlight emit valid Components V2 payloads', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u_sell');
+  repo.addFish('u_sell', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 30, isGiant: false, locked: false });
+
+  let soldPayload = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'sell:all:u_sell',
+      user: { id: 'u_sell', username: 'Minh' },
+      channelId: 'ch1',
+      update: async (p) => { soldPayload = p; }
+    }
+  );
+  assert.equal(Boolean(soldPayload.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('content' in soldPayload && soldPayload.content !== undefined, false);
+  assert.equal('embeds' in soldPayload && soldPayload.embeds !== undefined, false);
+  assert.ok(inspectV2Components(soldPayload.components).textContents.join('\n').includes('33 xu'));
+
+  // bag_full block card
+  repo.updateUser('u_sell', { bag_capacity: 1 });
+  repo.addFish('u_sell', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 30, isGiant: false, locked: false });
+  let bagFullPayload = null;
+  await executeCastFlow(
+    { db, repo },
+    {
+      userId: 'u_sell',
+      username: 'Minh',
+      sendFn: async (p) => { bagFullPayload = p; }
+    }
+  );
+  assert.equal(bagFullPayload.flags, MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
+  assert.equal('content' in bagFullPayload && bagFullPayload.content !== undefined, false);
+
+  // rare catch spotlight only sends for legendary/mythic
+  const { FISH_MAP } = await import('../src/data/fish.js');
+  const sentSpots = [];
+  const ch = { send: async (p) => { sentSpots.push(p); } };
+  await broadcastRareCatchIfNeeded(ch, 'Minh', { caught: true, fish: FISH_MAP.ca_ro, fishRow: { weight: 0.4, price: 20, is_giant: 0 } }, 'Ao Làng');
+  assert.equal(sentSpots.length, 0);
+  await broadcastRareCatchIfNeeded(ch, 'Minh', { caught: true, fish: FISH_MAP.ca_koi_hoang_kim, fishRow: { weight: 7.5, price: 620, is_giant: 1 } }, 'Ao Làng');
+  assert.equal(sentSpots.length, 1);
+  assert.equal(sentSpots[0].flags, MessageFlags.IsComponentsV2);
+  assert.ok(inspectV2Components(sentSpots[0].components).textContents.join('\n').includes('Cá Koi Hoàng Kim'));
+
   db.close();
 });

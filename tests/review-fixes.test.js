@@ -15,6 +15,7 @@ import { sellFish, getSellEstimate } from '../src/game/economy.js';
 import { isChannelAllowed, isBotOwner } from '../src/interactions/guards.js';
 import { startSchedulers } from '../src/schedulers/loops.js';
 import { rotateWeatherIfDue, getWeatherState, activateGoldenHour } from '../src/game/weather.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 
 test('listAquariumCandidates and buildAquariumView prioritize highest-price fish over newer low-price fish', () => {
   const db = initDatabase(':memory:');
@@ -96,7 +97,7 @@ test('read-only profile lookup does not create user row and bag page floors deci
 
   repo.getOrCreateUser('u1');
   const bagView = buildBagView({ db, repo }, 'u1', 'Minh', 1.5);
-  assert.ok(bagView.embeds[0].data.footer.text.startsWith('Trang 1/1'));
+  assert.ok(inspectV2Components(bagView.components).textContents.join('\n').includes('Trang 1/1'));
   db.close();
 });
 
@@ -265,7 +266,7 @@ test('v1.1 polish: PID lock, 30-day quest pruning, starter gift, sell estimate, 
   assert.equal(est.count, 1);
   assert.equal(est.estimatedCoins, 135); // +10% sunny + 25% golden
   const sellPrompt = buildSellPromptView({ db, repo }, 'newbie_1', 'g_est');
-  assert.ok(sellPrompt.embeds[0].data.description.includes('135 xu'));
+  assert.ok(inspectV2Components(sellPrompt.components).textContents.join('\n').includes('135 xu'));
 
   // 5. Smart shop marks owned & equipped gear
   repo.addItem('newbie_1', 'rod_fiberglass', 1);

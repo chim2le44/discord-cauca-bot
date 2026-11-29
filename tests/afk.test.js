@@ -54,8 +54,9 @@ test('startAfk, getAfkSummary 8h cap, manual cast lock, and minigame lock mutual
       sendFn: async (p) => { blockedReply = p; }
     }
   );
-  assert.equal(blockedReply.flags, MessageFlags.Ephemeral);
-  assert.equal(blockedReply.components[0].components[0].data.custom_id, 'afk:home:u1');
+  assert.equal(blockedReply.flags, MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
+  const { inspectV2Components } = await import('../src/ui/v2.js');
+  assert.ok(inspectV2Components(blockedReply.components).customIds.includes('afk:home:u1'));
 
   // Summary caps elapsed time at 8h
   const sum = getAfkSummary(repo, 'u1', 'g1', t0 + AFK_MAX_DURATION_MS + 3600_000);

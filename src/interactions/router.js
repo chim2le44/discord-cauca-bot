@@ -8,9 +8,14 @@ import { buyShopItem, equipItem, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY, sellFi
 import { finalizeCatch } from '../game/fishing.js';
 import { advanceQuests, claimCompletedQuests, claimDaily } from '../game/quests.js';
 import { equipTitle, evaluateAndUnlockTitles } from '../game/titles.js';
-import { ASSET_NAMES, getAssetFiles } from '../ui/assets.js';
-import { buildBossComponents, buildDashboardComponents } from '../ui/components.js';
-import { buildBossEmbed, buildCatchResultEmbed, buildMinigameEmbed, formatCoins, getCatchGifName } from '../ui/embeds.js';
+import { buildBossComponents } from '../ui/components.js';
+import {
+  buildBossEmbed,
+  buildCatchResultView,
+  buildMinigameView,
+  buildSellReceiptView,
+  formatCoins
+} from '../ui/embeds.js';
 import { extractOwnerId, isChannelAllowed } from './guards.js';
 import {
   broadcastRareCatchIfNeeded,
@@ -91,9 +96,9 @@ async function handleMinigame({ ctx, interaction, action, userId, username }) {
     return interaction.reply({ content: '⏱️ Phiên kéo cá này đã kết thúc rồi.', flags: MessageFlags.Ephemeral });
   }
   if (res.status === 'continue') {
-    return interaction.update({
-      embeds: [buildMinigameEmbed({ username, session: res.session, fish: res.session.rolledCatch.fish })]
-    });
+    return interaction.update(
+      toUpdatePayload(buildMinigameView({ username, userId, session: res.session, fish: res.session.rolledCatch.fish }))
+    );
   }
 
   const won = res.status === 'won';
@@ -111,13 +116,11 @@ async function handleMinigame({ ctx, interaction, action, userId, username }) {
   }
   const userAfter = ctx.repo.getUser(userId);
   const bagCount = ctx.repo.countBagFish(userId, 0);
-  const gifName = won ? getCatchGifName(outcome) : ASSET_NAMES.IDLE_GIF;
 
-  await updateInPlace(interaction, {
-    embeds: [buildCatchResultEmbed({ username, outcome, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })],
-    components: buildDashboardComponents(userId),
-    files: getAssetFiles(gifName)
-  });
+  await updateInPlace(
+    interaction,
+    buildCatchResultView({ username, userId, outcome, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })
+  );
 
   if (won) {
     await broadcastRareCatchIfNeeded(interaction.channel, username, outcome);
@@ -142,11 +145,7 @@ async function handleSell({ ctx, interaction, action, userId, guildId }) {
   }
   advanceQuests(ctx.db, userId, { type: 'sell', amount: res.totalCoins }, new Date(), ctx.repo);
   evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-  return updateInPlace(interaction, {
-    content: `💰 Đã bán **${res.soldCount}** con cá, thu về **${formatCoins(res.totalCoins)} xu** (hệ số x${res.multiplier}). Số dư: **${formatCoins(res.newBalance)} xu**.`,
-    embeds: [],
-    components: buildDashboardComponents(userId)
-  });
+  return updateInPlace(interaction, buildSellReceiptView({ res, userId }));
 }
 
 async function handleShop({ ctx, interaction, action, parts, userId, username }) {

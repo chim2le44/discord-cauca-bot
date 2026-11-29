@@ -5,7 +5,7 @@ import { RECIPES } from '../data/recipes.js';
 import { TITLE_MAP } from '../data/titles.js';
 import { ZONES } from '../data/zones.js';
 import { DIRECTIONS } from '../game/minigame.js';
-import { formatCoins } from './embeds.js';
+import { formatCoins } from './theme.js';
 
 function backToHubButton(ownerId, label = 'Hồ sơ') {
   return new ButtonBuilder()

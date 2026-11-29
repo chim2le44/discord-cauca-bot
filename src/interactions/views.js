@@ -12,42 +12,40 @@ import { advanceQuests, getOrGenerateDailyQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
 import { ASSET_NAMES, getAssetFiles } from '../ui/assets.js';
+import { toV2UpdatePayload } from '../ui/v2.js';
 import {
+  buildAfkBlockedView,
   buildAfkEmbed,
   buildAquariumEmbed,
-  buildBagEmbed,
-  buildCatchResultEmbed,
+  buildBagFullView,
+  buildBagViewPayload,
+  buildCatchResultView,
   buildChestEmbed,
   buildCraftEmbed,
   buildDexEmbed,
   buildEquipEmbed,
-  buildFishDashboardEmbed,
+  buildFishDashboardView,
   buildHelpEmbed,
   buildLeaderboardEmbed,
-  buildMinigameEmbed,
+  buildMinigameView,
   buildProfileEmbed,
   buildQuestEmbed,
-  buildSellPromptEmbed,
+  buildRareCatchSpotlightView,
+  buildSellPromptPayload,
   buildShopEmbed,
   buildTitleEmbed,
-  buildZoneWeatherEmbed,
-  getCatchGifName
+  buildZoneWeatherEmbed
 } from '../ui/embeds.js';
 import {
-  buildAfkBlockedComponents,
   buildAfkComponents,
   buildAquariumComponents,
-  buildBagComponents,
   buildChestComponents,
   buildCraftComponents,
-  buildDashboardComponents,
   buildDexComponents,
   buildEquipComponents,
   buildLeaderboardComponents,
-  buildMinigameComponents,
   buildProfileHubComponents,
   buildQuestComponents,
-  buildSellConfirmComponents,
   buildShopComponents,
   buildTitleComponents,
   buildZoneComponents
@@ -57,12 +55,15 @@ import {
  * Chuẩn hóa payload khi cập nhật in-place để xóa sạch tệp đính kèm cũ nếu chuyển màn hình.
  */
 export function toUpdatePayload(view) {
-  return {
-    content: '',
-    ...view,
-    files: view.files || [],
-    attachments: []
-  };
+  if (view?.embeds?.length) {
+    return {
+      content: '',
+      ...view,
+      files: view.files || [],
+      attachments: []
+    };
+  }
+  return toV2UpdatePayload(view);
 }
 
 export function buildDashboardView(ctx, userId, username, guildId = '') {
@@ -73,21 +74,16 @@ export function buildDashboardView(ctx, userId, username, guildId = '') {
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   const activeBuffs = ctx.repo.getActiveBuffs(userId, nowMs);
 
-  return {
-    embeds: [
-      buildFishDashboardEmbed({
-        username,
-        user,
-        bagCount,
-        baitQty,
-        weatherState,
-        xpNeeded: xpToNextLevel(user.level),
-        activeBuffs
-      })
-    ],
-    components: buildDashboardComponents(userId),
-    files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
-  };
+  return buildFishDashboardView({
+    username,
+    user,
+    userId,
+    bagCount,
+    baitQty,
+    weatherState,
+    xpNeeded: xpToNextLevel(user.level),
+    activeBuffs
+  });
 }
 
 export function buildProfileHubView(ctx, userId, username, { interactive = true, guildId = '' } = {}) {
@@ -131,10 +127,7 @@ export function buildBagView(ctx, userId, username, page = 1) {
   const totalPages = Math.max(1, Math.ceil(totalBagCount / pageSize));
   const safePage = Math.min(totalPages, Math.max(1, Math.floor(Number(page) || 1)));
   const fishList = ctx.repo.listBagFish(userId, { limit: pageSize, offset: (safePage - 1) * pageSize, inAquarium: 0 });
-  return {
-    embeds: [buildBagEmbed({ username, user, fishList, totalBagCount, page: safePage, totalPages })],
-    components: buildBagComponents(userId, safePage, totalPages, fishList)
-  };
+  return buildBagViewPayload({ username, userId, user, fishList, totalBagCount, page: safePage, totalPages });
 }
 
 export function buildShopView(ctx, userId, username, category = 'rod') {
@@ -246,10 +239,7 @@ export function buildTitleView(ctx, userId) {
 export function buildSellPromptView(ctx, userId, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId);
   const estimate = getSellEstimate({ db: ctx.db, repo: ctx.repo, userId, guildId });
-  return {
-    embeds: [buildSellPromptEmbed({ user, estimate })],
-    components: buildSellConfirmComponents(userId)
-  };
+  return buildSellPromptPayload({ user, userId, estimate });
 }
 
 export function buildHelpView({ isAdmin = false } = {}) {
@@ -279,14 +269,13 @@ export function buildAfkView(ctx, userId, username, guildId = '', lastReport = n
   };
 }
 
-export async function broadcastRareCatchIfNeeded(channel, username, outcome) {
+export async function broadcastRareCatchIfNeeded(channel, username, outcome, zoneName = '') {
   if (!channel?.send || !outcome?.caught) return;
   const r = outcome.fish?.rarity;
   if (r !== 'legendary' && r !== 'mythic') return;
-  const rMeta = RARITIES[r];
-  const giant = outcome.fishRow?.is_giant ? ' 👑 KHỔNG LỒ' : '';
+  const resolvedZone = zoneName || ZONE_MAP[outcome.fish?.zoneId]?.name || '';
   await channel
-    .send(`🎉 **${username}** vừa câu được cá ${rMeta.emoji} **${rMeta.name}**: **${outcome.fish.emoji} ${outcome.fish.name}${giant}** (${outcome.fishRow.weight} kg)!`)
+    .send(buildRareCatchSpotlightView({ username, outcome, zoneName: resolvedZone }))
     .catch(() => {});
 }
 
@@ -300,11 +289,7 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
   const cast = castRod({ db: ctx.db, repo: ctx.repo, userId, guildId });
   if (!cast.ok) {
     if (cast.reason === 'afk_active') {
-      return sendFn({
-        content: '🌙 Bạn đang trong phiên **Treo câu AFK**! Hãy bấm nút bên dưới để mở bảng AFK và dừng trước khi câu tay nhé:',
-        components: buildAfkBlockedComponents(userId),
-        flags: MessageFlags.Ephemeral
-      });
+      return sendFn(buildAfkBlockedView(userId));
     }
     if (cast.reason === 'busy') {
       return sendFn({ content: '⏳ Bạn đang kéo một con cá khác, hãy hoàn tất trước đã!', flags: MessageFlags.Ephemeral });
@@ -314,11 +299,7 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
       return sendFn({ content: `⏱️ Cần đang thu dây, đợi **${sec}s** nữa nhé!`, flags: MessageFlags.Ephemeral });
     }
     if (cast.reason === 'bag_full') {
-      return sendFn({
-        content: `🎒 Giỏ cá đã đầy (**${cast.bagCount}/${cast.bagCapacity}**)! Hãy bán bớt cá trước khi câu tiếp:`,
-        components: buildSellConfirmComponents(userId),
-        flags: MessageFlags.Ephemeral
-      });
+      return sendFn(buildBagFullView({ bagCount: cast.bagCount, bagCapacity: cast.bagCapacity, ownerId: userId }));
     }
     return sendFn({ content: '⚠️ Không thể quăng cần lúc này.', flags: MessageFlags.Ephemeral });
   }
@@ -328,11 +309,15 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
     const unlocked = evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     const userAfter = ctx.repo.getUser(userId);
     const bagCount = ctx.repo.countBagFish(userId, 0);
-    const payload = {
-      embeds: [buildCatchResultEmbed({ username, outcome: cast.result, baitUsed: cast.baitUsed, newlyUnlockedTitles: unlocked, user: userAfter, bagCount })],
-      components: buildDashboardComponents(userId),
-      files: getAssetFiles(getCatchGifName(cast.result))
-    };
+    const payload = buildCatchResultView({
+      username,
+      userId,
+      outcome: cast.result,
+      baitUsed: cast.baitUsed,
+      newlyUnlockedTitles: unlocked,
+      user: userAfter,
+      bagCount
+    });
 
     const res = updateFn ? await updateFn(toUpdatePayload(payload)) : await sendFn(payload);
     await broadcastRareCatchIfNeeded(channel, username, cast.result);
@@ -357,11 +342,7 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
       });
       if (typeof expiredSession.editRef === 'function') {
         await expiredSession.editRef(
-          toUpdatePayload({
-            embeds: [buildCatchResultEmbed({ username, outcome })],
-            components: buildDashboardComponents(userId),
-            files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
-          })
+          toUpdatePayload(buildCatchResultView({ username, userId, outcome }))
         ).catch(() => {});
       }
     }
@@ -369,11 +350,7 @@ export async function executeCastFlow(ctx, { userId, username, guildId = '', sen
 
   let sentMsg;
   try {
-    const mgPayload = {
-      embeds: [buildMinigameEmbed({ username, session, fish: rc.fish })],
-      components: buildMinigameComponents(userId),
-      files: getAssetFiles(ASSET_NAMES.BITE_GIF)
-    };
+    const mgPayload = buildMinigameView({ username, userId, session, fish: rc.fish });
 
     sentMsg = updateFn ? await updateFn(toUpdatePayload(mgPayload)) : await sendFn(mgPayload);
   } catch (err) {
