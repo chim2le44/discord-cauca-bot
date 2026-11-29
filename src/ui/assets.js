@@ -85,3 +85,24 @@ export function getAssetFiles(name, envObj = process.env) {
   if (getAssetBaseUrl(envObj)) return [];
   return [createAssetAttachment(name).attachment];
 }
+
+export function getUniqueAssetFiles(...args) {
+  let names = args;
+  let envObj = process.env;
+  if (Array.isArray(args[0])) {
+    names = args[0];
+    if (args[1] && typeof args[1] === 'object') envObj = args[1];
+  } else if (args.length > 0 && args[args.length - 1] && typeof args[args.length - 1] === 'object') {
+    envObj = args[args.length - 1];
+    names = args.slice(0, -1);
+  }
+  if (getAssetBaseUrl(envObj)) return [];
+  const seen = new Set();
+  const files = [];
+  for (const name of names) {
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    files.push(createAssetAttachment(name).attachment);
+  }
+  return files;
+}

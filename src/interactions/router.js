@@ -263,7 +263,7 @@ async function handleCraft({ ctx, interaction, action, parts, userId, username }
       ? '⏳ Buff này đã đạt thời gian cộng dồn tối đa (3 giờ) rồi!'
       : res.reason === 'insufficient_coins'
         ? `💸 Không đủ xu (cần ${formatCoins(res.needed)} xu).`
-        : `🪵 Thiếu nguyên liệu **${ITEM_MAP[res.missingItemId]?.name || ''}**!`;
+        : `🌲 Thiếu nguyên liệu **${ITEM_MAP[res.missingItemId]?.name || ''}**!`;
     return interaction.followUp({ content: errMsg, flags: MessageFlags.Ephemeral });
   }
   return interaction.followUp({ content: `🛠️ Chế tạo thành công **${res.recipe.emoji} ${res.recipe.name}**!`, flags: MessageFlags.Ephemeral });

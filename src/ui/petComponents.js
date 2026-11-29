@@ -22,7 +22,7 @@ export function buildPetHubComponents(ownerId, hasActivePet) {
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`pet:craftview:trap:${ownerId}`).setLabel('Kho & Chế Đồ').setEmoji('🛠️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`top:arena_elo:${ownerId}`).setLabel('BXH Đấu Trường').setEmoji('🏆').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`hub:home:${ownerId}`).setLabel('Về Hồ Sơ').setEmoji('🪪').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`hub:home:${ownerId}`).setLabel('Về Hồ Sơ').setEmoji('👤').setStyle(ButtonStyle.Secondary)
   );
   return [row1, row2];
 }

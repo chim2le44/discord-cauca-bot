@@ -1,10 +1,10 @@
 export const RARITIES = {
-  common: { id: 'common', name: 'Thường', emoji: '⚪', color: 0x95a5a6, minigame: false },
-  uncommon: { id: 'uncommon', name: 'Khá', emoji: '🟢', color: 0x2ecc71, minigame: false },
-  rare: { id: 'rare', name: 'Hiếm', emoji: '🔵', color: 0x3498db, minigame: false },
-  epic: { id: 'epic', name: 'Sử Thi', emoji: '🟣', color: 0x9b59b6, minigame: true },
-  legendary: { id: 'legendary', name: 'Huyền Thoại', emoji: '🟡', color: 0xf1c40f, minigame: true },
-  mythic: { id: 'mythic', name: 'Thần Thoại', emoji: '🔴', color: 0xe74c3c, minigame: true }
+  common: { id: 'common', name: 'Thường', emoji: '⚪', color: 0x94a3b8, minigame: false },
+  uncommon: { id: 'uncommon', name: 'Khá', emoji: '🟢', color: 0x10b981, minigame: false },
+  rare: { id: 'rare', name: 'Hiếm', emoji: '🔵', color: 0x38bdf8, minigame: false },
+  epic: { id: 'epic', name: 'Sử Thi', emoji: '🟣', color: 0xa855f7, minigame: true },
+  legendary: { id: 'legendary', name: 'Huyền Thoại', emoji: '🟡', color: 0xf59e0b, minigame: true },
+  mythic: { id: 'mythic', name: 'Thần Thoại', emoji: '🔴', color: 0xef4444, minigame: true }
 };
 
 export const RARITY_KEYS = Object.keys(RARITIES);
@@ -105,7 +105,7 @@ const RAW_FISH = [
   ['leviathan_bong_toi', 'Leviathan Bóng Tối', '🐍', 'vuc_sau', 'legendary', 120.0, 360.0, 5600, 540],
   ['thuy_quai_kraken_con', 'Kraken Hắc Ám', '🐙', 'vuc_sau', 'legendary', 95.0, 280.0, 6100, 580, 'storm'],
   ['hai_long_than_thoai', 'Hải Long Thần Thoại', '🐉', 'vuc_sau', 'mythic', 150.0, 420.0, 12000, 980],
-  ['huyet_long_trang_mau', 'Huyết Long Trăng Máu', '🩸', 'vuc_sau', 'mythic', 180.0, 500.0, 15000, 1200, 'blood_moon']
+  ['huyet_long_trang_mau', 'Huyết Long Trăng Máu', '🌘', 'vuc_sau', 'mythic', 180.0, 500.0, 15000, 1200, 'blood_moon']
 ];
 
 export const FISH_LIST = RAW_FISH.map(([id, name, emoji, zoneId, rarity, minKg, maxKg, basePrice, xp, weatherOnly = null]) => ({

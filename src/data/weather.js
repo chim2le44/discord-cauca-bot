@@ -40,7 +40,7 @@ export const WEATHERS = [
   {
     id: 'blood_moon',
     name: 'Đêm Trăng Máu',
-    emoji: '🩸',
+    emoji: '🌘',
     weight: 12,
     rarityBonus: 60,
     sellBonus: 0,

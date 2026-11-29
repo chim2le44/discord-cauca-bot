@@ -11,7 +11,7 @@ function backToHubButton(ownerId, label = 'Hồ sơ') {
   return new ButtonBuilder()
     .setCustomId(`hub:home:${ownerId}`)
     .setLabel(label)
-    .setEmoji('🪪')
+    .setEmoji('👤')
     .setStyle(ButtonStyle.Secondary);
 }
 
@@ -115,8 +115,8 @@ export function buildShopComponents(ownerId, category, ownedSet = new Set(), use
       .addOptions([
         { label: 'Cần câu', value: 'rod', emoji: '🎣', default: category === 'rod' },
         { label: 'Dây câu', value: 'line', emoji: '🧵', default: category === 'line' },
-        { label: 'Lưỡi câu', value: 'hook', emoji: '🪝', default: category === 'hook' },
-        { label: 'Mồi câu', value: 'bait', emoji: '🪱', default: category === 'bait' },
+        { label: 'Lưỡi câu', value: 'hook', emoji: '⚓', default: category === 'hook' },
+        { label: 'Mồi câu', value: 'bait', emoji: '🐛', default: category === 'bait' },
         { label: 'Nâng cấp Túi & Bể', value: 'upgrade', emoji: '⬆️', default: category === 'upgrade' }
       ])
   );
@@ -339,8 +339,8 @@ export function buildEquipComponents(ownerId, ownedMap, user) {
   return [
     buildSelect('rod', RODS, '🎣 Chọn Cần câu...'),
     buildSelect('line', LINES, '🧵 Chọn Dây câu...'),
-    buildSelect('hook', HOOKS, '🪝 Chọn Lưỡi câu...'),
-    buildSelect('bait', BAITS, '🪱 Chọn Mồi câu...', true),
+    buildSelect('hook', HOOKS, '⚓ Chọn Lưỡi câu...'),
+    buildSelect('bait', BAITS, '🐛 Chọn Mồi câu...', true),
     new ActionRowBuilder().addComponents(backToHubButton(ownerId))
   ];
 }

@@ -219,7 +219,7 @@ async function handlePet({ ctx, interaction, action, parts, userId, username, gu
       ? `🛠️ Chế tạo thành công **${res.recipe.emoji} ${res.recipe.name}**!`
       : res.reason === 'insufficient_coins'
         ? `💸 Cần **${formatCoins(res.needed)} xu** để chế tạo.`
-        : `🪵 Thiếu nguyên liệu **${getItemMeta(res.missingItemId).name}**!`;
+        : `🌲 Thiếu nguyên liệu **${getItemMeta(res.missingItemId).name}**!`;
     return interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral });
   }
   if (action === 'shopbuy') {

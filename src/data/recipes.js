@@ -2,7 +2,7 @@ export const RECIPES = [
   {
     id: 'craft_bait_pearl',
     name: 'Mồi Ngọc Trai (x5)',
-    emoji: '🫧',
+    emoji: '🐚',
     description: 'Chế tạo 5 Mồi Ngọc Trai (+40 May Mắn).',
     ingredients: [
       { itemId: 'pearl', quantity: 2 },

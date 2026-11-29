@@ -451,7 +451,7 @@ export function createArenaManager({ db, repo }) {
           defender.atkDownTurns = skillEffect.turns;
           defender.atkDownPct = skillEffect.atkDownPct;
         }
-        logs.push(`🩸 **${attacker.nickname}** hút **+${heal} HP**`);
+        logs.push(`💥 **${attacker.nickname}** hút **+${heal} HP**`);
       } else if (skillEffect.type === 'burn') {
         defender.burnTurns = skillEffect.turns;
         defender.burnPct = skillEffect.pctMaxHp;

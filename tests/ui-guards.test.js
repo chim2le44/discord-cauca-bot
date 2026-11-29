@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PermissionFlagsBits } from 'discord.js';
+import path from 'node:path';
+import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import {
@@ -211,4 +212,84 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
   });
   assert.equal(guildAdminReply.embeds[0].toJSON().fields.length, 3);
   db.close();
+});
+
+test('Task 1: theme, V2 primitives, asset deduplication, and Unicode <= 12.0 emoji guard', async () => {
+  const { THEME, WEATHER_ACCENTS, formatCoins: fmt, renderProgressBar: bar, formatRemaining, formatDurationHm } = await import('../src/ui/theme.js');
+  const {
+    text, subtext, sep, sectionThumb, sectionBtn, gallery, card,
+    v2Payload, withEphemeral, stripEphemeralFlag, toV2UpdatePayload, inspectV2Components
+  } = await import('../src/ui/v2.js');
+  const { getUniqueAssetFiles } = await import('../src/ui/assets.js');
+  const { ButtonBuilder, ButtonStyle } = await import('discord.js');
+
+  assert.equal(THEME.ocean, 0x0ea5e9);
+  assert.equal(WEATHER_ACCENTS.blood_moon, 0xdc2626);
+  assert.equal(fmt(12500), '12,500');
+  assert.equal(bar(50, 100, 10), '▰▰▰▰▰▱▱▱▱▱');
+  assert.equal(bar(50, 100, 10).length, 10);
+  assert.equal(formatRemaining(65_000), '1 phút 5s');
+  assert.equal(formatDurationHm(3_660_000), '1g 01p');
+
+  const btn1 = new ButtonBuilder().setCustomId('t:a:u1').setLabel('A').setStyle(ButtonStyle.Primary);
+  const btnDup = new ButtonBuilder().setCustomId('t:a:u1').setLabel('B').setStyle(ButtonStyle.Secondary);
+  const c = card(THEME.ocean, [
+    text('## Tiêu đề'),
+    subtext('Dòng phụ 1\nDòng phụ 2'),
+    sep(),
+    sectionThumb(['Thông tin'], 'https://example.com/a.png'),
+    sectionBtn(['Hành động'], btn1),
+    gallery(['https://example.com/b.gif']),
+    null
+  ]);
+
+  const payload = v2Payload({ components: [c] });
+  assert.equal(payload.flags, MessageFlags.IsComponentsV2);
+  assert.equal('content' in payload, false);
+  assert.equal('embeds' in payload, false);
+
+  const eph = withEphemeral(payload);
+  assert.equal(Boolean(eph.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal(Boolean(eph.flags & MessageFlags.Ephemeral), true);
+  assert.equal(stripEphemeralFlag(eph.flags), MessageFlags.IsComponentsV2);
+  assert.equal(stripEphemeralFlag(MessageFlags.Ephemeral), undefined);
+
+  const upd = toV2UpdatePayload(payload);
+  assert.equal('content' in upd, false);
+  assert.equal('embeds' in upd, false);
+  assert.deepEqual(upd.attachments, []);
+  assert.equal(upd.flags, MessageFlags.IsComponentsV2);
+
+  const stats = inspectV2Components(payload.components);
+  assert.ok(stats.componentCount > 5 && stats.componentCount <= 40);
+  assert.ok(stats.textContents.some((t) => t.includes('-# Dòng phụ 1')));
+  assert.deepEqual(stats.duplicateCustomIds, []);
+  assert.deepEqual(stats.mediaUrls, ['https://example.com/a.png', 'https://example.com/b.gif']);
+
+  const dupCard = card(THEME.ocean, [sectionBtn(['A'], btn1), sectionBtn(['B'], btnDup)]);
+  assert.deepEqual(inspectV2Components([dupCard]).duplicateCustomIds, ['t:a:u1']);
+
+  assert.deepEqual(getUniqueAssetFiles('pet_dragon_tide.png', 'pet_dragon_tide.png', '', null), []);
+  const localFiles = getUniqueAssetFiles('pet_dragon_tide.png', 'pet_dragon_tide.png', { ASSET_BASE_URL: 'local' });
+  assert.equal(localFiles.length, 1);
+
+  const srcFiles = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js')) srcFiles.push(full);
+    }
+  }
+  walk(path.resolve('src'));
+  const badEmojis = [];
+  for (const file of srcFiles) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const ch of content) {
+      if (ch.codePointAt(0) >= 0x1fa70) {
+        badEmojis.push(`${path.relative(process.cwd(), file)}:${ch}`);
+      }
+    }
+  }
+  assert.deepEqual(badEmojis, []);
 });
