@@ -31,12 +31,13 @@ import {
 } from '../ui/petComponents.js';
 import { toUpdatePayload } from './views.js';
 
-export function buildPetHubView(ctx, userId, username) {
+export function buildPetHubView(ctx, userId, username, guildId = '') {
   const nowMs = Date.now();
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const activePet = user.active_pet_id ? ctx.repo.getPetById(userId, user.active_pet_id) : null;
   const stats = ctx.repo.getOrCreateArenaStats(userId, new Date(nowMs));
-  const bonuses = getActivePetBonuses(ctx.repo, userId);
+  const weatherId = getWeatherState(ctx.repo, nowMs, guildId).weather.id;
+  const bonuses = getActivePetBonuses(ctx.repo, userId, weatherId);
   const petCount = ctx.repo.countUserPets(userId);
   const assetName = activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG;
   return {

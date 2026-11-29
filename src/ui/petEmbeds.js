@@ -65,7 +65,7 @@ export function buildPetHubEmbed({ username, user, activePet, stats, bonuses, pe
       `❤️ **Thể lực:** \`${eff.stamina}/100\` *(+10/30p)*  •  ⚡ **Lực chiến:** \`${formatCoins(pStats.power)}\`  •  🧬 **IV:** \`${pStats.ivGrade} (${pStats.ivSum}/60)\``,
       `📊 **Chỉ số:** HP **${pStats.maxHp}** · ATK **${pStats.atk}** · DEF **${pStats.def}** · SPD **${pStats.spd}**`,
       `✨ **Chiêu riêng (60 Nộ):** **${pStats.species.skill.name}** — *${pStats.species.skill.desc}*`,
-      `🎣 **Nội tại Câu Cá:** ${passiveParts.length > 0 ? passiveParts.join(' • ') : '*Chưa có*'}`,
+      `🎣 **Nội tại Câu Cá:** ${passiveParts.length > 0 ? passiveParts.join(' • ') : '*Chưa có*'}${bonuses.weatherMatched ? ' ✨ *(Hợp thời tiết ×1.25)*' : ''}`,
       `🧰 **Trang bị:** ${gearList}`
     ].join('\n'))
     .addFields(
@@ -358,8 +358,8 @@ export function buildArenaBattleEmbed({ match, settlement = null }) {
     .setColor(0xef4444)
     .setTitle(`⚔️ Đấu Trường 1v1 · Hiệp ${match.round}/${ARENA_MAX_ROUNDS}${match.bet > 0 ? ` · Cược ${formatCoins(match.bet)} xu` : ''}`)
     .setDescription([
-      `**${f1.displayName}:** ${f1.species.emoji} ${f1.nickname} (${el1.emoji}) \`${bar1}\` **${f1.hp}/${f1.maxHp} HP** · Nộ \`${f1.rage}/100\` ${p1Picked}`,
-      `**${f2.displayName}:** ${f2.species.emoji} ${f2.nickname} (${el2.emoji}) \`${bar2}\` **${f2.hp}/${f2.maxHp} HP** · Nộ \`${f2.rage}/100\` ${p2Picked}`,
+      `**${f1.displayName}:** ${f1.species.emoji} ${f1.nickname} (${el1.emoji}) \`${bar1}\` **${f1.hp}/${f1.maxHp} HP** · Nộ \`${f1.rage}/100\`${f1.weatherMatched ? ' 🌦️' : ''} ${p1Picked}`,
+      `**${f2.displayName}:** ${f2.species.emoji} ${f2.nickname} (${el2.emoji}) \`${bar2}\` **${f2.hp}/${f2.maxHp} HP** · Nộ \`${f2.rage}/100\`${f2.weatherMatched ? ' 🌦️' : ''} ${p2Picked}`,
       '',
       ...(match.lastLog || []),
       '',

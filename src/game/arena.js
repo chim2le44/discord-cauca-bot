@@ -1,6 +1,7 @@
 import { PET_SPECIES, getElementMultiplier } from '../data/pets.js';
 import { runInTransaction, getVnDateString } from '../db/database.js';
 import { applyPetXp, computePetStats, getEffectiveStamina } from './pet.js';
+import { getWeatherState } from './weather.js';
 
 export const ARENA_MAX_BET = 50_000;
 export const ARENA_BET_FEE_RATE = 0.05;
@@ -30,7 +31,8 @@ function makePairKey(a, b) {
   return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
-function buildFighterState(userId, displayName, pet, stats, isNpc = false) {
+function buildFighterState(userId, displayName, pet, stats, isNpc = false, weatherId = null) {
+  const weatherMatched = Boolean(weatherId && stats.species.preferredWeather === weatherId);
   return {
     userId,
     displayName,
@@ -43,10 +45,11 @@ function buildFighterState(userId, displayName, pet, stats, isNpc = false) {
     element: stats.species.element,
     maxHp: stats.maxHp,
     hp: stats.maxHp,
-    atk: stats.atk,
-    def: stats.def,
+    atk: weatherMatched ? Math.round(stats.atk * 1.05) : stats.atk,
+    def: weatherMatched ? Math.round(stats.def * 1.05) : stats.def,
     spd: stats.spd,
-    rage: 20,
+    rage: weatherMatched ? 40 : 20,
+    weatherMatched,
     totalDamageDealt: 0,
     burnTurns: 0,
     burnPct: 0,
@@ -59,7 +62,7 @@ function buildFighterState(userId, displayName, pet, stats, isNpc = false) {
   };
 }
 
-function buildNpcFighter(tierCfg, playerLevel, rng) {
+function buildNpcFighter(tierCfg, playerLevel, rng, weatherId = null) {
   const species = PET_SPECIES[Math.floor(rng() * PET_SPECIES.length)];
   const npcLevel = Math.max(1, Math.min(30, Math.round(playerLevel * tierCfg.scale)));
   const iv = tierCfg.id === 'abyss' ? 12 : tierCfg.id === 'veteran' ? 9 : 6;
@@ -75,7 +78,7 @@ function buildNpcFighter(tierCfg, playerLevel, rng) {
     iv_spd: iv
   };
   const stats = computePetStats(fakePet);
-  return buildFighterState(`npc_${tierCfg.id}`, tierCfg.name, fakePet, stats, true);
+  return buildFighterState(`npc_${tierCfg.id}`, tierCfg.name, fakePet, stats, true, weatherId);
 }
 
 export function createArenaManager({ db, repo }) {
@@ -246,7 +249,7 @@ export function createArenaManager({ db, repo }) {
     match.turnTimer.unref?.();
   }
 
-  function respondPvpInvite({ inviteId, userId, accept, nowMs = Date.now(), onTurnTimeout = null }) {
+  function respondPvpInvite({ inviteId, userId, accept, nowMs = Date.now(), onTurnTimeout = null, weatherId = null }) {
     const invite = invites.get(inviteId);
     if (!invite) return { ok: false, reason: 'missing_invite' };
     if (userId !== invite.opponentId) return { ok: false, reason: 'not_opponent' };
@@ -266,6 +269,7 @@ export function createArenaManager({ db, repo }) {
       return { ok: false, reason: 'precheck_failed', challengerOk: cCheck.ok, opponentOk: oCheck.ok };
     }
 
+    const effectiveWeatherId = weatherId ?? getWeatherState(repo, nowMs, invite.guildId || '').weather.id;
     const match = {
       id: nextId('match'),
       isPve: false,
@@ -275,8 +279,8 @@ export function createArenaManager({ db, repo }) {
       bet: invite.bet,
       round: 1,
       turnExpiresAt: nowMs + ARENA_TURN_TTL_MS,
-      p1: buildFighterState(invite.challengerId, invite.challengerName, cCheck.pet, cCheck.stats, false),
-      p2: buildFighterState(invite.opponentId, invite.opponentName, oCheck.pet, oCheck.stats, false),
+      p1: buildFighterState(invite.challengerId, invite.challengerName, cCheck.pet, cCheck.stats, false, effectiveWeatherId),
+      p2: buildFighterState(invite.opponentId, invite.opponentName, oCheck.pet, oCheck.stats, false, effectiveWeatherId),
       pendingActions: new Map(),
       lastLog: ['Trận đấu bắt đầu! Cả hai hãy chọn chiêu thức cho Hiệp 1.'],
       finished: false,
@@ -299,7 +303,8 @@ export function createArenaManager({ db, repo }) {
     isBusyFn = null,
     nowMs = Date.now(),
     rng = Math.random,
-    onTurnTimeout = null
+    onTurnTimeout = null,
+    weatherId = null
   }) {
     const tierCfg = PVE_TIERS[tier];
     if (!tierCfg) return { ok: false, reason: 'invalid_tier' };
@@ -312,8 +317,9 @@ export function createArenaManager({ db, repo }) {
       return { ok: false, reason: check.reason, detail: check };
     }
 
-    const p1 = buildFighterState(userId, displayName, check.pet, check.stats, false);
-    const p2 = buildNpcFighter(tierCfg, check.pet.level, rng);
+    const effectiveWeatherId = weatherId ?? getWeatherState(repo, nowMs, guildId).weather.id;
+    const p1 = buildFighterState(userId, displayName, check.pet, check.stats, false, effectiveWeatherId);
+    const p2 = buildNpcFighter(tierCfg, check.pet.level, rng, effectiveWeatherId);
 
     const match = {
       id: nextId('pve'),

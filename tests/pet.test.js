@@ -209,3 +209,41 @@ test('evolution, iv_tonic, crafting, shop, capacity upgrade, and 2-way fishing b
   assert.equal(qAfter.find((q) => q.quest_type === 'win_arena').progress, 1);
   db.close();
 });
+
+test('getActivePetBonuses applies 1.25x resonance within caps only when weather matches preferredWeather', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  repo.getOrCreateUser('u_w');
+  const pCrab = repo.addPet('u_w', { speciesId: 'pet_crab_ember' }); // preferredWeather: 'sunny', luck: 5, sellBonus: 0.02
+  setActivePet({ db, repo, userId: 'u_w', petId: pCrab });
+
+  const base = getActivePetBonuses(repo, 'u_w');
+  assert.equal(base.weatherMatched, false);
+  assert.equal(base.luckBonus, 5);
+  assert.equal(base.sellBonus, 0.02);
+
+  const wrongWeather = getActivePetBonuses(repo, 'u_w', 'rain');
+  assert.equal(wrongWeather.weatherMatched, false);
+  assert.equal(wrongWeather.luckBonus, 5);
+
+  const matched = getActivePetBonuses(repo, 'u_w', 'sunny');
+  assert.equal(matched.weatherMatched, true);
+  assert.equal(matched.luckBonus, 6);
+  assert.equal(matched.sellBonus, 0.025);
+
+  // Capped even at max level/stars + gear
+  const pDragon = repo.addPet('u_w', { speciesId: 'pet_dragon_tide' });
+  repo.updatePet('u_w', pDragon, { level: MAX_PET_LEVEL, stars: 3 });
+  repo.addItem('u_w', 'collar_abyss', 1);
+  repo.addItem('u_w', 'crest_mythic', 1);
+  equipPetGear({ db, repo, userId: 'u_w', petId: pDragon, itemId: 'collar_abyss' });
+  equipPetGear({ db, repo, userId: 'u_w', petId: pDragon, itemId: 'crest_mythic' });
+  setActivePet({ db, repo, userId: 'u_w', petId: pDragon });
+
+  const cappedMatched = getActivePetBonuses(repo, 'u_w', 'blood_moon');
+  assert.equal(cappedMatched.weatherMatched, true);
+  assert.ok(cappedMatched.luckBonus <= 45);
+  assert.ok(cappedMatched.sellBonus <= 0.10);
+  assert.ok(cappedMatched.aquariumBonus <= 0.18);
+  db.close();
+});

@@ -135,7 +135,7 @@ export function castRod({ db, repo, userId, guildId = '', nowMs = Date.now(), rn
     const buffs = repo.getActiveBuffs(userId, nowMs);
     const hasLuckCharm = buffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = buffs.some((b) => b.buff_id === 'buff_speed');
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
 
     const totalLuck = computeTotalLuck({
       rod,

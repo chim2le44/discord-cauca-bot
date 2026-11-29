@@ -127,7 +127,7 @@ export async function handlePrefixMessage(ctx, message) {
       return true;
     }
     case 'pet':
-      await sendFn(buildPetHubView(ctx, userId, username));
+      await sendFn(buildPetHubView(ctx, userId, username, guildId));
       return true;
     case 'san':
       await sendFn(buildHuntPrepView(ctx, userId, username, { guildId }));

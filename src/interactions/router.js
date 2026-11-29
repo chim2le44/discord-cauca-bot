@@ -65,7 +65,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
   if (action === 'home') return updateInPlace(interaction, buildProfileHubView(ctx, userId, username, { interactive: true, guildId }));
   if (action === 'equip') return updateInPlace(interaction, buildEquipView(ctx, userId));
   if (action === 'shop') return updateInPlace(interaction, buildShopView(ctx, userId, username, 'rod'));
-  if (action === 'aquarium') return updateInPlace(interaction, buildAquariumView(ctx, userId, username));
+  if (action === 'aquarium') return updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
   if (action === 'chest') return updateInPlace(interaction, buildChestView(ctx, userId, username));
   if (action === 'craft') return updateInPlace(interaction, buildCraftView(ctx, userId, username));
   if (action === 'more') {
@@ -81,7 +81,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
     if (choice === 'dex') return updateInPlace(interaction, buildDexView(ctx, userId, username));
     if (choice === 'title') return updateInPlace(interaction, buildTitleView(ctx, userId));
     if (choice === 'top') return updateInPlace(interaction, buildLeaderboardView(ctx, userId, 'coins'));
-    if (choice === 'pet') return updateInPlace(interaction, buildPetHubView(ctx, userId, username));
+    if (choice === 'pet') return updateInPlace(interaction, buildPetHubView(ctx, userId, username, guildId));
   }
 }
 
@@ -188,14 +188,14 @@ async function handleShop({ ctx, interaction, action, parts, userId, username })
   return interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral });
 }
 
-async function handleAquarium({ ctx, interaction, action, userId, username }) {
+async function handleAquarium({ ctx, interaction, action, userId, username, guildId }) {
   if (action === 'claim') {
-    const res = claimAquariumCoins({ db: ctx.db, repo: ctx.repo, userId });
+    const res = claimAquariumCoins({ db: ctx.db, repo: ctx.repo, userId, guildId });
     if (res.claimedCoins > 0) {
       advanceQuests(ctx.db, userId, { type: 'aquarium', amount: 1 }, new Date(), ctx.repo);
       evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
     }
-    await updateInPlace(interaction, buildAquariumView(ctx, userId, username));
+    await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
     return interaction.followUp({
       content: res.claimedCoins > 0 ? `💰 Đã thu hoạch **+${formatCoins(res.claimedCoins)} xu** từ Bể cá!` : '⏳ Bể cá chưa tích lũy đủ xu để thu hoạch.',
       flags: MessageFlags.Ephemeral
@@ -203,7 +203,7 @@ async function handleAquarium({ ctx, interaction, action, userId, username }) {
   }
   if (action === 'upgrade') {
     const up = upgradeAquarium({ db: ctx.db, repo: ctx.repo, userId });
-    await updateInPlace(interaction, buildAquariumView(ctx, userId, username));
+    await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
     return interaction.followUp({
       content: up.ok
         ? `✅ Đã mở rộng Bể cá lên **${up.newCapacity} ô** (-${formatCoins(up.cost)} xu)!`
@@ -214,8 +214,8 @@ async function handleAquarium({ ctx, interaction, action, userId, username }) {
     });
   }
   if (action === 'add') {
-    const res = addFishToAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]) });
-    await updateInPlace(interaction, buildAquariumView(ctx, userId, username));
+    const res = addFishToAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]), guildId });
+    await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
     const f = res.fish ? FISH_MAP[res.fish.fish_id] : null;
     return interaction.followUp({
       content: res.ok ? `🐠 Đã thả **${f?.name || 'cá'}** vào Bể cá!` : '⚠️ Bể cá đã đầy hoặc cá không hợp lệ.',
@@ -223,8 +223,8 @@ async function handleAquarium({ ctx, interaction, action, userId, username }) {
     });
   }
   if (action === 'rm') {
-    const res = removeFishFromAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]) });
-    await updateInPlace(interaction, buildAquariumView(ctx, userId, username));
+    const res = removeFishFromAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]), guildId });
+    await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
     return interaction.followUp({
       content: res.ok
         ? '🎒 Đã rút cá về Giỏ cá!'

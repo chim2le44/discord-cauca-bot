@@ -1,5 +1,6 @@
 import { runInTransaction } from '../db/database.js';
 import { getActivePetBonuses } from './pet.js';
+import { getWeatherState } from './weather.js';
 
 const RATE_BY_RARITY = {
   common: 0.04,
@@ -30,10 +31,11 @@ function computeAccrued(user, fishList, nowMs, aquariumBonus = 0) {
   };
 }
 
-export function getAquariumSummary(repo, userId, nowMs = Date.now()) {
+export function getAquariumSummary(repo, userId, nowMs = Date.now(), guildId = '') {
   const user = repo.getOrCreateUser(userId, nowMs);
   const fishList = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-  const petBonuses = getActivePetBonuses(repo, userId);
+  const weatherId = getWeatherState(repo, nowMs, guildId).weather.id;
+  const petBonuses = getActivePetBonuses(repo, userId, weatherId);
   const { ratePerHour, accruedCoins } = computeAccrued(user, fishList, nowMs, petBonuses.aquariumBonus);
   const bankedCoins = user.aquarium_banked_coins || 0;
   return {
@@ -46,7 +48,7 @@ export function getAquariumSummary(repo, userId, nowMs = Date.now()) {
   };
 }
 
-export function addFishToAquarium({ db, repo, userId, fishRowId, nowMs = Date.now() }) {
+export function addFishToAquarium({ db, repo, userId, fishRowId, guildId = '', nowMs = Date.now() }) {
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
     const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
@@ -59,7 +61,8 @@ export function addFishToAquarium({ db, repo, userId, fishRowId, nowMs = Date.no
       return { ok: false, reason: 'fish_not_in_bag' };
     }
 
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const weatherId = getWeatherState(repo, nowMs, guildId).weather.id;
+    const petBonuses = getActivePetBonuses(repo, userId, weatherId);
     const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const bankedCoins = (user.aquarium_banked_coins || 0) + accruedCoins;
 
@@ -74,7 +77,7 @@ export function addFishToAquarium({ db, repo, userId, fishRowId, nowMs = Date.no
   });
 }
 
-export function removeFishFromAquarium({ db, repo, userId, fishRowId, nowMs = Date.now() }) {
+export function removeFishFromAquarium({ db, repo, userId, fishRowId, guildId = '', nowMs = Date.now() }) {
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
     const fish = repo.getFishById(userId, fishRowId);
@@ -88,7 +91,8 @@ export function removeFishFromAquarium({ db, repo, userId, fishRowId, nowMs = Da
     }
 
     const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const weatherId = getWeatherState(repo, nowMs, guildId).weather.id;
+    const petBonuses = getActivePetBonuses(repo, userId, weatherId);
     const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const bankedCoins = (user.aquarium_banked_coins || 0) + accruedCoins;
     const remainingCount = aqFish.length - 1;
@@ -104,11 +108,12 @@ export function removeFishFromAquarium({ db, repo, userId, fishRowId, nowMs = Da
   });
 }
 
-export function claimAquariumCoins({ db, repo, userId, nowMs = Date.now() }) {
+export function claimAquariumCoins({ db, repo, userId, guildId = '', nowMs = Date.now() }) {
   return runInTransaction(db, () => {
     const user = repo.getOrCreateUser(userId, nowMs);
     const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const weatherId = getWeatherState(repo, nowMs, guildId).weather.id;
+    const petBonuses = getActivePetBonuses(repo, userId, weatherId);
     const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
     const totalClaimable = (user.aquarium_banked_coins || 0) + accruedCoins;
 

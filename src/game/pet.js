@@ -31,7 +31,8 @@ const ZERO_BONUSES = Object.freeze({
   sellBonus: 0,
   aquariumBonus: 0,
   afkSpeedBonusMs: 0,
-  chestBonus: 0
+  chestBonus: 0,
+  weatherMatched: false
 });
 
 export function petXpToNextLevel(level) {
@@ -132,7 +133,7 @@ export function computePetStats(pet) {
   return { species, maxHp, atk, def, spd, power, ivSum, ivGrade, gearFishingBonuses };
 }
 
-export function getActivePetBonuses(repo, userId) {
+export function getActivePetBonuses(repo, userId, weatherId = null) {
   if (!repo?.getUser || !repo?.getPetById) return ZERO_BONUSES;
   const user = repo.getUser(userId);
   if (!user?.active_pet_id) return ZERO_BONUSES;
@@ -144,16 +145,19 @@ export function getActivePetBonuses(repo, userId) {
 
   const { species, gearFishingBonuses } = computed;
   const petScale = (1 + ((pet.level || 1) - 1) * 0.025) * (1 + ((pet.stars || 1) - 1) * 0.20);
+  const weatherMatched = Boolean(weatherId && species.preferredWeather === weatherId);
+  const weatherMult = weatherMatched ? 1.25 : 1;
   const p = species.fishingPassive || {};
 
   return {
-    luckBonus: Math.min(45, Math.round((p.luck || 0) * petScale + gearFishingBonuses.luck)),
-    giantBonus: Math.min(0.06, Number(((p.giantBonus || 0) * petScale + gearFishingBonuses.giantBonus).toFixed(4))),
-    cooldownReductionMs: Math.min(400, Math.round((p.cooldownReductionMs || 0) * petScale + gearFishingBonuses.cooldownReductionMs)),
-    sellBonus: Math.min(0.10, Number(((p.sellBonus || 0) * petScale + gearFishingBonuses.sellBonus).toFixed(4))),
-    aquariumBonus: Math.min(0.18, Number(((p.aquariumBonus || 0) * petScale + gearFishingBonuses.aquariumBonus).toFixed(4))),
-    afkSpeedBonusMs: Math.min(10_000, Math.round((p.afkSpeedBonusMs || 0) * petScale + gearFishingBonuses.afkSpeedBonusMs)),
-    chestBonus: Math.min(0.25, Number(((p.chestBonus || 0) * petScale + gearFishingBonuses.chestBonus).toFixed(4)))
+    luckBonus: Math.min(45, Math.round(((p.luck || 0) * petScale + gearFishingBonuses.luck) * weatherMult)),
+    giantBonus: Math.min(0.06, Number((((p.giantBonus || 0) * petScale + gearFishingBonuses.giantBonus) * weatherMult).toFixed(4))),
+    cooldownReductionMs: Math.min(400, Math.round(((p.cooldownReductionMs || 0) * petScale + gearFishingBonuses.cooldownReductionMs) * weatherMult)),
+    sellBonus: Math.min(0.10, Number((((p.sellBonus || 0) * petScale + gearFishingBonuses.sellBonus) * weatherMult).toFixed(4))),
+    aquariumBonus: Math.min(0.18, Number((((p.aquariumBonus || 0) * petScale + gearFishingBonuses.aquariumBonus) * weatherMult).toFixed(4))),
+    afkSpeedBonusMs: Math.min(10_000, Math.round(((p.afkSpeedBonusMs || 0) * petScale + gearFishingBonuses.afkSpeedBonusMs) * weatherMult)),
+    chestBonus: Math.min(0.25, Number((((p.chestBonus || 0) * petScale + gearFishingBonuses.chestBonus) * weatherMult).toFixed(4))),
+    weatherMatched
   };
 }
 

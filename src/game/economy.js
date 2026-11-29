@@ -31,7 +31,7 @@ export function getSellEstimate({ db, repo, userId, scope = 'all', guildId = '',
     : db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').get(userId, scope);
 
   const weatherState = getWeatherState(repo, nowMs, guildId);
-  const petBonuses = getActivePetBonuses(repo, userId);
+  const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
   const multiplier = Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0) + petBonuses.sellBonus).toFixed(2));
   const baseTotal = stats?.total || 0;
   return {
@@ -63,7 +63,7 @@ export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs 
     const weatherState = getWeatherState(repo, nowMs, guildId);
     const sunnyBonus = weatherState.weather.sellBonus || 0;
     const goldenBonus = weatherState.isGoldenHour ? 0.25 : 0;
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
     const multiplier = Number((1 + sunnyBonus + goldenBonus + petBonuses.sellBonus).toFixed(2));
 
     const delRes = scope === 'all'

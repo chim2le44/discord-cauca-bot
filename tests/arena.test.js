@@ -213,3 +213,37 @@ test('slow pet self_def_up and target_atk_down last full 2 opponent turns', () =
 
   db.close();
 });
+
+test('arena weather resonance grants +20 starting rage and +5% ATK/DEF when weather matches preferredWeather', async () => {
+  const { computePetStats } = await import('../src/game/pet.js');
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const arena = createArenaManager({ db, repo });
+  const now = 1_700_000_000_000;
+
+  const id1 = seedFighter(db, repo, 'u1', 'pet_turtle_moss', 5000, now); // rain
+  const id2 = seedFighter(db, repo, 'u2', 'pet_crab_ember', 5000, now);  // sunny
+  const s1 = computePetStats(repo.getPetById('u1', id1));
+  const s2 = computePetStats(repo.getPetById('u2', id2));
+
+  const inv = arena.createPvpInvite({ challengerId: 'u1', opponentId: 'u2', bet: 0, channelId: 'ch1', nowMs: now }).invite;
+  const m = arena.respondPvpInvite({ inviteId: inv.id, userId: 'u2', accept: true, nowMs: now + 10, weatherId: 'rain' }).match;
+
+  assert.equal(m.p1.weatherMatched, true);
+  assert.equal(m.p1.rage, 40);
+  assert.equal(m.p1.atk, Math.round(s1.atk * 1.05));
+  assert.equal(m.p1.def, Math.round(s1.def * 1.05));
+
+  assert.equal(m.p2.weatherMatched, false);
+  assert.equal(m.p2.rage, 20);
+  assert.equal(m.p2.atk, s2.atk);
+  assert.equal(m.p2.def, s2.def);
+  arena.cancelMatch(m.id);
+
+  const pve = arena.startPveMatch({ userId: 'u1', tier: 'novice', channelId: 'ch1', nowMs: now + 100, weatherId: 'rain' });
+  assert.equal(pve.match.p1.weatherMatched, true);
+  assert.equal(pve.match.p1.rage, 40);
+  arena.cancelMatch(pve.match.id);
+
+  db.close();
+});

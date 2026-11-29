@@ -102,7 +102,7 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
     };
   }
   const dexRows = ctx.repo.listUserDex(userId);
-  const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs);
+  const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs, guildId);
   const title = user.active_title ? TITLE_MAP[user.active_title] : null;
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
 
@@ -146,9 +146,9 @@ export function buildShopView(ctx, userId, username, category = 'rod') {
   };
 }
 
-export function buildAquariumView(ctx, userId, username) {
+export function buildAquariumView(ctx, userId, username, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId);
-  const summary = getAquariumSummary(ctx.repo, userId);
+  const summary = getAquariumSummary(ctx.repo, userId, Date.now(), guildId);
   const bagFish = ctx.repo.listAquariumCandidates(userId, 25);
   return {
     embeds: [buildAquariumEmbed({ username, summary, user })],

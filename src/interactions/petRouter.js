@@ -47,9 +47,9 @@ async function updatePetInPlace(interaction, view) {
   return interaction.update(payload);
 }
 
-async function handlePet({ ctx, interaction, action, parts, userId, username }) {
+async function handlePet({ ctx, interaction, action, parts, userId, username, guildId }) {
   if (action === 'home') {
-    return updatePetInPlace(interaction, buildPetHubView(ctx, userId, username));
+    return updatePetInPlace(interaction, buildPetHubView(ctx, userId, username, guildId));
   }
   if (action === 'team') {
     const petId = Number(parts[2]) || 0;

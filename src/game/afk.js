@@ -97,7 +97,7 @@ export function getAfkSummary(repo, userId, guildId = '', nowMs = Date.now()) {
   const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
   const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
   const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
-  const petBonuses = getActivePetBonuses(repo, userId);
+  const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
 
   const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
   const liveTotalLuck = computeTotalLuck({
@@ -182,7 +182,7 @@ export function startAfk({ db, repo, userId, guildId = '', nowMs = Date.now() })
     const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
     const weatherState = getWeatherState(repo, nowMs, guildId);
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
     const intervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
     const totalLuck = computeTotalLuck({
       rod,
