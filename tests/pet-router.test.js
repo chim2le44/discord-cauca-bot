@@ -205,7 +205,20 @@ test('PvP router locks first action ephemerally, edits battle board once on roun
     update: async (p) => { finishUpdate = p; }
   });
   assert.equal(Boolean(finishUpdate.flags & MessageFlags.IsComponentsV2), true);
-  assert.ok(inspectV2Components(finishUpdate.components).textContents.join('\n').includes('Chiến Thắng'));
+  const finishStats = inspectV2Components(finishUpdate.components);
+  assert.ok(finishStats.textContents.join('\n').includes('Chiến Thắng'));
+  assert.equal(finishStats.actionRows[1].components[0].custom_id, 'pet:home:global');
+
+  // Loser (u2) can click Quay lại button to return to Trung tâm Pet
+  let backUpdate = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'pet:home:global',
+    user: { id: 'u2', username: 'Lan' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => { backUpdate = p; }
+  });
+  assert.ok(inspectV2Components(backUpdate.components).textContents.join('\n').includes('Trung Tâm Pet'));
   const quests = ctx.db.prepare("SELECT * FROM user_quests WHERE user_id = 'u1' AND quest_type = 'win_arena'").all();
   assert.equal(quests[0].progress, 1);
   ctx.db.close();

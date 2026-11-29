@@ -209,6 +209,19 @@ test('pet, hunt, and arena UI builders stay within Discord V2 limits and use exp
   const winStats = assertValidV2(winView);
   assert.equal(winView.components[0].data.accent_color, THEME.emerald);
   assert.equal(winStats.actionRows[0].components.every((b) => b.disabled === true), true);
+  assert.equal(winStats.actionRows.length, 2);
+  assert.equal(winStats.actionRows[1].components[0].custom_id, 'pet:home:global');
+  assert.equal(Boolean(winStats.actionRows[1].components[0].disabled), false);
+
+  const pveLoseView = buildArenaBattleView({
+    match: { ...match, isPve: true, finished: true },
+    settlement: { isDraw: false, isPve: true, winnerId: 'npc_novice', loserId: 'u1', coinsGained: 0, itemsGained: [] }
+  });
+  const pveLoseStats = assertValidV2(pveLoseView);
+  assert.equal(pveLoseStats.actionRows.length, 2);
+  assert.equal(pveLoseStats.actionRows[1].components[0].custom_id, 'arena:pveview:u1');
+  assert.equal(Boolean(pveLoseStats.actionRows[1].components[0].disabled), false);
+  assert.equal(pveLoseStats.actionRows[1].components[1].custom_id, 'pet:home:u1');
 
   // Leaderboard & Profile Hub & Help integration
   const lbRows = buildLeaderboardComponents('u1', 'arena_elo');

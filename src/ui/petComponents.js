@@ -306,7 +306,7 @@ export function buildArenaInviteComponents(inviteId, disabled = false) {
 
 export function buildArenaBattleComponents(match) {
   const disabled = Boolean(match.finished);
-  return [
+  const rows = [
     new ActionRowBuilder().addComponents(
       ...ARENA_ACTIONS.map((a) =>
         new ButtonBuilder()
@@ -324,4 +324,18 @@ export function buildArenaBattleComponents(match) {
         .setDisabled(disabled)
     )
   ];
+
+  if (disabled) {
+    const backRow = match.isPve
+      ? new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`arena:pveview:${match.p1.userId}`).setLabel('Quay lại Đấu PvE').setEmoji('↩️').setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId(`pet:home:${match.p1.userId}`).setLabel('Trung tâm Pet').setEmoji('🐾').setStyle(ButtonStyle.Secondary)
+        )
+      : new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('pet:home:global').setLabel('Quay lại Trung tâm Pet').setEmoji('↩️').setStyle(ButtonStyle.Primary)
+        );
+    rows.push(backRow);
+  }
+
+  return rows;
 }
