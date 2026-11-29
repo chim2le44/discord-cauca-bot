@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { PET_MAP } from '../src/data/pets.js';
 import { PET_TRAPS } from '../src/data/petItems.js';
 import { ZONE_MAP } from '../src/data/zones.js';
-import { buildHelpEmbed, buildLeaderboardEmbed } from '../src/ui/embeds.js';
+import { buildHelpView, buildLeaderboardViewPayload } from '../src/ui/embeds.js';
 import { buildLeaderboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 import {
   buildPetHubEmbed,
   buildPetTeamEmbed,
@@ -142,11 +143,11 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
   // Leaderboard & Profile Hub & Help integration
   const lbRows = buildLeaderboardComponents('u1', 'arena_elo');
   assert.equal(lbRows[0].components.length, 5);
-  const lbEmbed = buildLeaderboardEmbed({ metric: 'arena_elo', rows: [{ user_id: 'u1', elo: 1250, pvp_wins: 5, pvp_losses: 1 }] });
-  assert.ok(lbEmbed.data.description.includes('1,250 ELO'));
+  const lbView = buildLeaderboardViewPayload({ ownerId: 'u1', metric: 'arena_elo', rows: [{ user_id: 'u1', elo: 1250, pvp_wins: 5, pvp_losses: 1 }] });
+  assert.ok(inspectV2Components(lbView.components).textContents.join('\n').includes('1,250 ELO'));
   const hubRows = buildProfileHubComponents('u1');
   assert.ok(hubRows[1].components[0].toJSON().options.some((o) => o.value === 'pet'));
-  const helpCombined = buildHelpEmbed().data.fields.map((f) => f.value).join('\n');
+  const helpCombined = inspectV2Components(buildHelpView().components).textContents.join('\n');
   for (const tok of ['/pet', '/dau', '.pet', '.san', '.dau']) {
     assert.ok(helpCombined.includes(tok), `missing ${tok}`);
   }

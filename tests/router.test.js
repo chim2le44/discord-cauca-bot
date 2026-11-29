@@ -94,10 +94,23 @@ test('hub:more select menu routes to zone, dex, and top in-place with attachment
         update: async (payload) => { updated = payload; }
       }
     );
-    assert.ok(updated && updated.embeds.length === 1);
+    assert.ok(updated && Boolean(updated.flags & MessageFlags.IsComponentsV2));
     assert.deepEqual(updated.attachments, []);
     assert.ok(updated.components.length >= 1);
   }
+
+  let questUpdated = null;
+  await handleComponentInteraction(
+    { db, repo },
+    {
+      customId: 'hub:quest:u1',
+      user: { id: 'u1', username: 'Minh' },
+      channelId: 'ch1',
+      update: async (payload) => { questUpdated = payload; }
+    }
+  );
+  assert.ok(questUpdated && Boolean(questUpdated.flags & MessageFlags.IsComponentsV2));
+  assert.ok(inspectV2Components(questUpdated.components).textContents.join('\n').includes('Nhiệm Vụ'));
   db.close();
 });
 

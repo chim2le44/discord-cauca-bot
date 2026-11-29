@@ -11,13 +11,28 @@ import { QUEST_LABELS } from '../game/quests.js';
 import { ASSET_NAMES, getAssetUrl, getUniqueAssetFiles } from './assets.js';
 import {
   buildAfkBlockedComponents,
+  buildAfkComponents,
+  buildAquariumComponents,
   buildBagComponents,
+  buildChestNavComponents,
+  buildChestOpenButton,
+  buildCraftComponents,
+  buildDailyButton,
   buildDashboardComponents,
+  buildDexComponents,
+  buildEquipComponents,
+  buildLeaderboardComponents,
   buildMinigameComponents,
-  buildSellConfirmComponents
+  buildProfileHubComponents,
+  buildProfileSectionButtons,
+  buildQuestComponents,
+  buildSellConfirmComponents,
+  buildShopComponents,
+  buildTitleComponents,
+  buildZoneComponents
 } from './components.js';
-import { formatCoins, formatDurationHm, formatRemaining, renderProgressBar, THEME } from './theme.js';
-import { card, gallery, sectionThumb, sep, subtext, text, v2Payload } from './v2.js';
+import { formatCoins, formatDurationHm, formatRemaining, renderProgressBar, THEME, WEATHER_ACCENTS } from './theme.js';
+import { card, gallery, sectionBtn, sectionThumb, sep, subtext, text, v2Payload } from './v2.js';
 
 export { formatCoins, renderProgressBar };
 
@@ -29,15 +44,32 @@ const SHOP_CATEGORY_LABELS = {
   upgrade: 'Nâng Cấp'
 };
 
-export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = null }) {
+export function buildAfkViewPayload({ username, user, userId = user?.user_id, summary, xpNeeded, lastReport = null }) {
   const zone = ZONE_MAP[summary.zoneId] || ZONE_MAP[user.current_zone];
   const bar = renderProgressBar(summary.cappedElapsedMs, AFK_MAX_DURATION_MS, 12);
   const cycleText = formatDurationHm(summary.intervalMs);
 
-  const descLines = [];
+  const metaParts = [
+    summary.isActive ? (summary.isCapped ? 'Đã đầy 8 giờ' : 'Đang treo máy') : 'Đang nghỉ',
+    `${summary.weatherState.weather.emoji} ${summary.weatherState.weather.name}`,
+    `${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})`
+  ];
+  const subLines = [metaParts.join(' · ')];
+  if (summary.weatherState.isGoldenHour) {
+    const ghUnix = Math.floor(summary.weatherState.goldenHourUntil / 1000);
+    subLines.push(`✨ Giờ Vàng: ×2 May Mắn & +25% giá bán (hết <t:${ghUnix}:R>)`);
+  }
+  if (summary.hasSpeedBuff || summary.hasLuckCharm) {
+    const buffs = [];
+    if (summary.hasSpeedBuff) buffs.push('⚡ Lọ Tăng Tốc (-15s/lượt)');
+    if (summary.hasLuckCharm) buffs.push('🍀 Bùa May Mắn (+30 Luck)');
+    subLines.push(`🧪 Buff: ${buffs.join(' · ')}`);
+  }
+
+  const bodyLines = [];
   if (lastReport) {
     if (lastReport.totalCaught === 0) {
-      descLines.push('🛑 **Đã dừng phiên AFK.** Chưa có con cá nào kịp cắn câu trong lượt vừa rồi.');
+      bodyLines.push('🛑 **Đã dừng phiên AFK.** Chưa có con cá nào kịp cắn câu trong lượt vừa rồi.');
     } else {
       const rarParts = [];
       if (lastReport.rarityCounts?.epic) rarParts.push(`🟣 ${lastReport.rarityCounts.epic}`);
@@ -48,15 +80,15 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
         ? `\n🏆 Xịn nhất: ${lastReport.bestCatch.fish.emoji} **${lastReport.bestCatch.fish.name}** (${lastReport.bestCatch.weight}kg · \`${formatCoins(lastReport.bestCatch.price)} xu\`)`
         : '';
       const overflowText = lastReport.autoSoldCount > 0
-        ? ` • 💰 Bán tràn giỏ **${lastReport.autoSoldCount}** con (+${formatCoins(lastReport.autoSoldCoins)} xu)`
+        ? ` · 💰 Bán tràn giỏ **${lastReport.autoSoldCount}** con (+${formatCoins(lastReport.autoSoldCoins)} xu)`
         : '';
       const lvText = lastReport.leveledUp ? `\n🎉 **Lên cấp ${lastReport.newLevel}!** (+${formatCoins(lastReport.levelUpCoins)} xu)` : '';
       const titleText = lastReport.newlyUnlockedTitles?.length
         ? `\n🏅 **Danh hiệu mới:** ${lastReport.newlyUnlockedTitles.map((t) => `${t.emoji} ${t.name}`).join(', ')}`
         : '';
-      descLines.push(
+      bodyLines.push(
         `${lastReport.stopped ? '🛑 **Đã dừng & thu hoạch AFK!**' : '✅ **Đã thu hoạch & tiếp tục treo AFK!**'}\n` +
-        `🐟 Câu được **${lastReport.totalCaught}** con (${rarParts.join(' · ')}) — 🎒 Vào giỏ **${lastReport.storedCount}**${overflowText} • ✨ **+${formatCoins(lastReport.xpGained)} XP**` +
+        `🐟 Câu được **${lastReport.totalCaught}** con (${rarParts.join(' · ')}) — 🎒 Vào giỏ **${lastReport.storedCount}**${overflowText} · ✨ **+${formatCoins(lastReport.xpGained)} XP**` +
         bestText + lvText + titleText
       );
     }
@@ -66,63 +98,40 @@ export function buildAfkEmbed({ username, user, summary, xpNeeded, lastReport = 
   if (summary.isActive) {
     const capAtUnix = Math.floor((summary.session.started_at + AFK_MAX_DURATION_MS) / 1000);
     const nextCatchUnix = Math.floor((nowMs + summary.nextCatchInMs) / 1000);
-    const capLabel = summary.isCapped
-      ? 'Đã đạt tối đa 08g 00p!'
-      : `đầy <t:${capAtUnix}:R>`;
-    const nextText = summary.isCapped ? 'Hãy thu hoạch để tiếp tục!' : `Cá tiếp: <t:${nextCatchUnix}:R>`;
-    descLines.push(
-      `⏱️ **Thời gian treo:** \`${bar}\` **${formatDurationHm(summary.cappedElapsedMs)} / 08g 00p** *(${capLabel})*`,
-      `${summary.weatherState.weather.emoji} **${summary.weatherState.weather.name}**  •  ${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})  •  ⏳ ${nextText}`
+    const capLabel = summary.isCapped ? 'Đã đạt tối đa 08g 00p!' : `đầy <t:${capAtUnix}:R>`;
+    const nextText = summary.isActive && summary.isCapped ? 'Hãy thu hoạch để tiếp tục!' : `Cá tiếp: <t:${nextCatchUnix}:R>`;
+    bodyLines.push(
+      `⏱️ \`${bar}\` **${formatDurationHm(summary.cappedElapsedMs)} / 08g 00p** *(${capLabel})* · ⏳ ${nextText}`,
+      `⚡ **1 con/${cycleText}** (~${summary.catchesPerHour}/giờ) · 🍀 **+${summary.totalLuck} Luck** *(tối đa 🟣)* · 🎒 **${summary.bagCount}/${summary.bagCapacity}** (${summary.overflowCount > 0 ? `tràn ~${summary.overflowCount} tự bán` : `còn ${summary.bagFree} ô`})`,
+      `🐟 Chờ thu: **${summary.pendingCatches} con** · 💰 Ước tính: **~${formatCoins(summary.estimatedCoins)} xu** *(×${summary.sellMultiplier})* · ✨ **~${formatCoins(summary.estimatedXp)} XP**`
     );
   } else {
-    descLines.push(
+    bodyLines.push(
       '💤 *Hiện chưa treo câu AFK. Bấm **Bắt đầu AFK** để Kafka tự động buông cần tối đa **8 giờ**!*',
-      `${summary.weatherState.weather.emoji} **${summary.weatherState.weather.name}**  •  ${summary.rod.emoji} ${summary.rod.name} (Tier ${summary.rod.tier})`
+      `⚡ **1 con/${cycleText}** (~${summary.catchesPerHour}/giờ) · 🍀 **+${summary.totalLuck} Luck** *(tối đa 🟣)* · 🎒 **${summary.bagCount}/${summary.bagCapacity}** (còn ${summary.bagFree} ô)`,
+      `🐛 Mồi: **Miễn phí (∞)** · 📈 Dự kiến: **~${formatCoins(summary.hourlyCoins)} xu/h** & **~${formatCoins(summary.hourlyXp)} XP/h**`
     );
   }
 
-  if (summary.weatherState.isGoldenHour) {
-    const ghUnix = Math.floor(summary.weatherState.goldenHourUntil / 1000);
-    descLines.push(`✨ **Giờ Vàng:** x2 May Mắn & +25% giá bán *(hết <t:${ghUnix}:R>)*`);
-  }
-  if (summary.hasSpeedBuff || summary.hasLuckCharm) {
-    const buffs = [];
-    if (summary.hasSpeedBuff) buffs.push('⚡ Lọ Tăng Tốc (-15s/lượt)');
-    if (summary.hasLuckCharm) buffs.push('🍀 Bùa May Mắn (+30 Luck)');
-    descLines.push(`🧪 **Buff đang áp dụng:** ${buffs.join('  •  ')}`);
-  }
-
-  const fields = summary.isActive
-    ? [
-        { name: '⚡ Tốc độ câu', value: `1 con / **${cycleText}**\n*(~${summary.catchesPerHour} con/giờ)*`, inline: true },
-        { name: '🍀 May mắn AFK', value: `**+${summary.totalLuck} Luck**\n*(Tối đa: 🟣 Sử Thi)*`, inline: true },
-        {
-          name: '🎒 Giỏ cá',
-          value: `**${summary.bagCount}/${summary.bagCapacity}** ô\n*(${summary.overflowCount > 0 ? `Tràn ~${summary.overflowCount} con sẽ tự bán` : `Còn ${summary.bagFree} ô trống`})*`,
-          inline: true
-        },
-        { name: '🐟 Cá chờ thu', value: `**${summary.pendingCatches} con**\n*(Nhấn Thu hoạch để nhận)*`, inline: true },
-        { name: '💰 Ước tính giá', value: `**~${formatCoins(summary.estimatedCoins)} xu**\n*(Hệ số bán x${summary.sellMultiplier})*`, inline: true },
-        { name: '✨ Ước tính XP', value: `**~${formatCoins(summary.estimatedXp)} XP**\n*(~${formatCoins(summary.hourlyXp)} XP/giờ)*`, inline: true }
-      ]
-    : [
-        { name: '⚡ Tốc độ câu', value: `1 con / **${cycleText}**\n*(~${summary.catchesPerHour} con/giờ)*`, inline: true },
-        { name: '🍀 May mắn AFK', value: `**+${summary.totalLuck} Luck**\n*(Tối đa: 🟣 Sử Thi)*`, inline: true },
-        { name: '🎒 Giỏ cá', value: `**${summary.bagCount}/${summary.bagCapacity}** ô\n*(Còn ${summary.bagFree} ô trống)*`, inline: true },
-        { name: '⏳ Thời lượng tối đa', value: '**8 giờ / phiên**\n*(Bền vững khi bot tắt/mở)*', inline: true },
-        { name: '🐛 Mồi sử dụng', value: '**Miễn phí (∞)**\n*(Không hao mồi trong túi)*', inline: true },
-        { name: '📈 Sản lượng dự kiến', value: `~**${formatCoins(summary.hourlyCoins)} xu**/giờ\n~**${formatCoins(summary.hourlyXp)} XP**/giờ`, inline: true }
-      ];
-
-  const statusTag = summary.isActive ? (summary.isCapped ? 'Đã đầy 8 giờ' : 'Đang treo máy') : 'Đang nghỉ';
   const footerExtra = summary.isActive ? 'Tự cập nhật 10p/lần' : 'Cá tràn giỏ tự bán';
-  return new EmbedBuilder()
-    .setColor(summary.isActive ? THEME.craft : THEME.ocean)
-    .setTitle(`🌙 Treo Câu AFK · ${zone.emoji} ${zone.name} (${statusTag})`)
-    .setDescription(descLines.join('\n'))
-    .addFields(fields)
-    .setImage(getAssetUrl(ASSET_NAMES.IDLE_GIF))
-    .setFooter({ text: `${username}  •  💰 ${formatCoins(user.coins)} xu  •  ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP)  •  ${footerExtra}` });
+  const c = card(summary.isActive ? THEME.craft : THEME.ocean, [
+    text(`## 🌙 Treo Câu AFK · ${zone.emoji} ${zone.name}`),
+    subtext(subLines.join('\n')),
+    sep(),
+    text(bodyLines.join('\n')),
+    gallery([getAssetUrl(ASSET_NAMES.IDLE_GIF)]),
+    subtext(`${username} · 💰 ${formatCoins(user.coins)} xu · ⭐ Cấp ${user.level} (${user.xp}/${xpNeeded} XP) · ${footerExtra}`),
+    sep(),
+    ...buildAfkComponents(userId, {
+      isActive: summary.isActive,
+      hasPending: summary.pendingCatches > 0
+    })
+  ]);
+
+  return v2Payload({
+    components: [c],
+    files: getUniqueAssetFiles(ASSET_NAMES.IDLE_GIF)
+  });
 }
 
 export function getCatchGifName(outcome) {
@@ -299,7 +308,7 @@ export function buildBagViewPayload({ username, userId, user, fishList, totalBag
   });
 }
 
-export function buildShopEmbed({ username, user, category = 'rod', ownedSet = new Set() }) {
+export function buildShopViewPayload({ username, userId = user?.user_id, user, category = 'rod', ownedSet = new Set() }) {
   const gearTag = (id) => {
     if (user[`equipped_${category}`] === id) return ' · ⭐ **Đang dùng**';
     if (ownedSet.has(id)) return ' · ✅ *Đã sở hữu*';
@@ -308,32 +317,45 @@ export function buildShopEmbed({ username, user, category = 'rod', ownedSet = ne
 
   let listText = '';
   if (category === 'rod') {
-    listText = RODS.filter((r) => r.price > 0).map((r) => `${r.emoji} **${r.name}** — \`${formatCoins(r.price)} xu\`${gearTag(r.id)}\n└ *${r.description}*`).join('\n\n');
+    listText = RODS.filter((r) => r.price > 0)
+      .map((r) => `${r.emoji} **${r.name}** — \`${formatCoins(r.price)} xu\`${gearTag(r.id)}\n-# ${r.description}`)
+      .join('\n');
   } else if (category === 'line') {
-    listText = LINES.filter((l) => l.price > 0).map((l) => `${l.emoji} **${l.name}** — \`${formatCoins(l.price)} xu\`${gearTag(l.id)}\n└ *${l.description}*`).join('\n\n');
+    listText = LINES.filter((l) => l.price > 0)
+      .map((l) => `${l.emoji} **${l.name}** — \`${formatCoins(l.price)} xu\`${gearTag(l.id)}\n-# ${l.description}`)
+      .join('\n');
   } else if (category === 'hook') {
-    listText = HOOKS.filter((h) => h.price > 0).map((h) => `${h.emoji} **${h.name}** — \`${formatCoins(h.price)} xu\`${gearTag(h.id)}\n└ *${h.description}*`).join('\n\n');
+    listText = HOOKS.filter((h) => h.price > 0)
+      .map((h) => `${h.emoji} **${h.name}** — \`${formatCoins(h.price)} xu\`${gearTag(h.id)}\n-# ${h.description}`)
+      .join('\n');
   } else if (category === 'bait') {
-    listText = BAITS.filter((b) => b.price > 0).map((b) => `${b.emoji} **${b.name}** — \`${formatCoins(b.price)} xu/cái\` *(x20 = ${formatCoins(b.price * 20)} xu)*\n└ *${b.description}*`).join('\n\n');
+    listText = BAITS.filter((b) => b.price > 0)
+      .map((b) => `${b.emoji} **${b.name}** — \`${formatCoins(b.price)} xu\` *(x20 = ${formatCoins(b.price * 20)} xu)* · *${b.description}*`)
+      .join('\n');
   } else {
     const bagText = user.bag_capacity >= MAX_BAG_CAPACITY
       ? `🎒 **Giỏ cá** — Đã đạt tối đa (\`${MAX_BAG_CAPACITY} ô\`)`
-      : `🎒 **Nâng cấp Giỏ cá (+50 → ${user.bag_capacity + 50} ô)** — \`${formatCoins(getBagUpgradeCost(user.bag_capacity))} xu\`\n└ *Mở rộng sức chứa tối đa lên ${MAX_BAG_CAPACITY} ô.*`;
+      : `🎒 **Nâng cấp Giỏ cá (+50 → ${user.bag_capacity + 50} ô)** — \`${formatCoins(getBagUpgradeCost(user.bag_capacity))} xu\`\n-# Mở rộng sức chứa tối đa lên ${MAX_BAG_CAPACITY} ô.`;
     const aqText = user.aquarium_capacity >= MAX_AQUARIUM_CAPACITY
       ? `🐠 **Bể cá** — Đã đạt tối đa (\`${MAX_AQUARIUM_CAPACITY} ô\`)`
-      : `🐠 **Nâng cấp Bể cá (+1 → ${user.aquarium_capacity + 1} ô)** — \`${formatCoins(getAquariumUpgradeCost(user.aquarium_capacity))} xu\`\n└ *Thêm chỗ nuôi cá sinh xu thụ động (tối đa ${MAX_AQUARIUM_CAPACITY} ô).*`;
+      : `🐠 **Nâng cấp Bể cá (+1 → ${user.aquarium_capacity + 1} ô)** — \`${formatCoins(getAquariumUpgradeCost(user.aquarium_capacity))} xu\`\n-# Thêm chỗ nuôi cá sinh xu thụ động (tối đa ${MAX_AQUARIUM_CAPACITY} ô).`;
     listText = `${bagText}\n\n${aqText}`;
   }
 
   const catLabel = SHOP_CATEGORY_LABELS[category] || 'Cần Câu';
-  return new EmbedBuilder()
-    .setColor(THEME.gold)
-    .setTitle(`🏪 Cửa Hàng · ${catLabel}`)
-    .setDescription(`💰 Số dư hiện tại: **${formatCoins(user.coins)} xu**\n\n${listText}`)
-    .setFooter({ text: `${username}  •  Chọn danh mục hoặc món muốn mua bên dưới` });
+  const c = card(THEME.gold, [
+    text(`## 🏪 Cửa Hàng · ${catLabel}`),
+    text(`💰 Số dư hiện tại: **${formatCoins(user.coins)} xu**`),
+    sep(),
+    text(listText),
+    subtext(`${username} · Chọn danh mục hoặc món muốn mua bên dưới`),
+    sep(),
+    ...buildShopComponents(userId, category, ownedSet, user)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildAquariumEmbed({ username, summary, user }) {
+export function buildAquariumViewPayload({ username, userId = user?.user_id, summary, user, bagFish = [] }) {
   const list = summary.fishList.length === 0
     ? '*Bể cá chưa có cá nào. Chọn cá giá cao bên dưới để thả vào!*'
     : summary.fishList.map((row) => {
@@ -342,118 +364,189 @@ export function buildAquariumEmbed({ username, summary, user }) {
         return `\`#${row.id}\` ${r.emoji} **${fish?.name || row.fish_id}** (${row.weight}kg) — \`+${formatCoins(getCoinsPerHour(row))} xu/giờ\``;
       }).join('\n');
 
-  return new EmbedBuilder()
-    .setColor(THEME.teal)
-    .setTitle(`🐠 Bể Cá · ${username}`)
-    .setDescription(list)
-    .addFields(
-      { name: '⚡ Sản lượng', value: `**+${formatCoins(summary.ratePerHour)} xu/giờ**`, inline: true },
-      { name: '💰 Chờ thu hoạch', value: `**${formatCoins(summary.totalClaimable)} xu**`, inline: true },
-      { name: '📦 Sức chứa', value: `**${summary.fishList.length}/${user.aquarium_capacity} ô**`, inline: true }
-    )
-    .setFooter({ text: `${username}  •  Tích lũy tối đa 24 giờ khi không vào game` });
+  const c = card(THEME.teal, [
+    text(`## 🐠 Bể Cá · ${username}`),
+    text(`⚡ Sản lượng: **+${formatCoins(summary.ratePerHour)} xu/giờ** · 💰 Chờ thu: **${formatCoins(summary.totalClaimable)} xu** · 📦 Sức chứa: **${summary.fishList.length}/${user.aquarium_capacity} ô**`),
+    sep(),
+    text(list),
+    subtext(`${username} · Tích lũy tối đa 24 giờ khi không vào game`),
+    sep(),
+    ...buildAquariumComponents(userId, summary.fishList, bagFish)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildChestEmbed({ username, counts }) {
-  const lines = CHESTS.map((c) => `${c.emoji} **${c.name}** — \`${counts[c.id] || 0} rương\`\n└ *${formatCoins(c.minCoins)}–${formatCoins(c.maxCoins)} xu + Mồi + Nguyên liệu*`);
-  return new EmbedBuilder()
-    .setColor(THEME.chest)
-    .setTitle(`📦 Kho Rương · ${username}`)
-    .setDescription(lines.join('\n\n'))
-    .setFooter({ text: `${username}  •  Vớt rương khi câu cá hoặc đánh Boss Server` });
+export function buildChestViewPayload({ username, userId, counts }) {
+  const chestSections = [];
+  CHESTS.forEach((c, idx) => {
+    if (idx > 0) chestSections.push(sep());
+    chestSections.push(
+      sectionBtn(
+        [
+          `${c.emoji} **${c.name}** — \`${counts[c.id] || 0} rương\``,
+          `-# ${formatCoins(c.minCoins)}–${formatCoins(c.maxCoins)} xu + Mồi + Nguyên liệu`
+        ],
+        buildChestOpenButton(c, counts[c.id] || 0, userId)
+      )
+    );
+  });
+
+  const c = card(THEME.chest, [
+    text(`## 📦 Kho Rương · ${username}`),
+    sep(),
+    ...chestSections,
+    subtext(`${username} · Vớt rương khi câu cá hoặc đánh Boss Server`),
+    sep(),
+    ...buildChestNavComponents(userId)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildCraftEmbed({ username, user, itemMap, activeBuffs }) {
-  const matLine = MATERIALS.map((m) => `${m.emoji} ${m.name}: **${itemMap.get(m.id) || 0}**`).join('  •  ');
+export function buildCraftViewPayload({ username, userId = user?.user_id, user, itemMap, activeBuffs }) {
+  const matLine = MATERIALS.map((m) => `${m.emoji} ${m.name}: **${itemMap.get(m.id) || 0}**`).join(' · ');
   const recipeLines = RECIPES.map((r, i) => {
     const ings = r.ingredients.map((g) => `${ITEM_MAP[g.itemId].emoji}${g.quantity}`).join(' + ');
     const coinText = r.coinCost > 0 ? ` + \`${formatCoins(r.coinCost)} xu\`` : '';
-    return `**${i + 1}. ${r.emoji} ${r.name}**\n└ Cần: ${ings}${coinText} — *${r.description}*`;
-  }).join('\n\n');
+    return `**${i + 1}. ${r.emoji} ${r.name}**\n-# Cần: ${ings}${coinText} — *${r.description}*`;
+  }).join('\n');
 
   const buffText = activeBuffs.length > 0
-    ? `\n🧪 **Buff đang bật:** ${activeBuffs.map((b) => (b.buff_id === 'buff_luck' ? '🍀 Bùa May Mắn' : '⚡ Lọ Tăng Tốc')).join('  •  ')}`
+    ? `\n🧪 **Buff đang bật:** ${activeBuffs.map((b) => (b.buff_id === 'buff_luck' ? '🍀 Bùa May Mắn' : '⚡ Lọ Tăng Tốc')).join(' · ')}`
     : '';
 
-  return new EmbedBuilder()
-    .setColor(THEME.craft)
-    .setTitle(`🛠️ Bàn Chế Tạo · ${username}`)
-    .setDescription(`💰 Số dư: **${formatCoins(user.coins)} xu**\n${matLine}${buffText}\n\n${recipeLines}`)
-    .setFooter({ text: `${username}  •  Bấm nút công thức bên dưới để chế tạo ngay` });
+  const c = card(THEME.craft, [
+    text(`## 🛠️ Bàn Chế Tạo · ${username}`),
+    text(`💰 Số dư: **${formatCoins(user.coins)} xu**\n${matLine}${buffText}`),
+    sep(),
+    text(recipeLines),
+    subtext(`${username} · Bấm nút công thức bên dưới để chế tạo ngay`),
+    sep(),
+    ...buildCraftComponents(userId)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildQuestEmbed({ username, user, quests }) {
+export function buildQuestViewPayload({ username, userId = user?.user_id, user, quests, hasClaimable }) {
   const qLines = quests.map((q) => {
     const label = QUEST_LABELS[q.quest_type] || q.quest_type;
     const bar = renderProgressBar(q.progress, q.target, 8);
     const status = q.claimed ? '✅ Đã nhận' : q.progress >= q.target ? '🎁 Sẵn sàng!' : `${q.progress}/${q.target}`;
-    return `• **${label}** — \`${bar}\` **${status}**\n└ Thưởng: **${formatCoins(q.reward_coins)} xu** + **${q.reward_xp} XP**`;
+    return `• **${label}** — \`${bar}\` **${status}**\n-# Thưởng: **${formatCoins(q.reward_coins)} xu** + **${q.reward_xp} XP**`;
   });
 
-  return new EmbedBuilder()
-    .setColor(THEME.emerald)
-    .setTitle(`📜 Nhiệm Vụ & Điểm Danh · ${username}`)
-    .setDescription([`📅 Chuỗi điểm danh: **${user.daily_streak} ngày**`, ...qLines].join('\n\n'))
-    .setFooter({ text: `${username}  •  Làm mới vào 00:00 mỗi ngày (giờ VN)` });
+  const c = card(THEME.emerald, [
+    sectionBtn(
+      [
+        `## 📜 Nhiệm Vụ & Điểm Danh · ${username}`,
+        `📅 Chuỗi điểm danh: **${user.daily_streak} ngày**`
+      ],
+      buildDailyButton(userId)
+    ),
+    sep(),
+    text(qLines.join('\n')),
+    subtext(`${username} · Làm mới vào 00:00 mỗi ngày (giờ VN)`),
+    sep(),
+    ...buildQuestComponents(userId, hasClaimable)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildProfileEmbed({ username, user, dexCount, totalFishCount, aquariumSummary, title, weatherState = null, xpNeeded = null }) {
+export function buildProfileViewPayload({
+  username,
+  userId = user?.user_id,
+  user,
+  dexCount,
+  totalFishCount,
+  aquariumSummary,
+  title,
+  weatherState = null,
+  xpNeeded = null,
+  interactive = true
+}) {
   const zone = ZONE_MAP[user.current_zone];
   const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
   const bait = ITEM_MAP[user.equipped_bait] || ITEM_MAP.bait_basic;
-  const titleLine = title ? `${title.emoji} **${title.name}**` : '*Chưa gắn danh hiệu*';
+  const titleLine = `🏷️ ${title ? `${title.emoji} **${title.name}**` : '*Chưa gắn danh hiệu*'}`;
   const heaviestFish = user.heaviest_catch_fish_id ? FISH_MAP[user.heaviest_catch_fish_id] : null;
   const heaviestText = heaviestFish ? `${heaviestFish.name} (${user.heaviest_catch_kg} kg)` : 'Chưa có';
 
-  const descParts = [`🏷️ ${titleLine}`];
+  const headerLines = [`## 👤 Hồ Sơ · ${username}`, titleLine];
   if (weatherState) {
-    const ghText = weatherState.isGoldenHour ? '  •  ✨ **Đang Giờ Vàng!**' : '';
-    descParts.push(`${weatherState.weather.emoji} **${weatherState.weather.name}** (${weatherState.weather.description})${ghText}`);
+    const ghText = weatherState.isGoldenHour ? ' · ✨ **Đang Giờ Vàng!**' : '';
+    headerLines.push(`${weatherState.weather.emoji} **${weatherState.weather.name}** (${weatherState.weather.description})${ghText}`);
   }
 
   const levelValue = xpNeeded
-    ? `Cấp **${user.level}**\n\`${renderProgressBar(user.xp, xpNeeded, 10)}\` ${user.xp}/${xpNeeded} XP`
+    ? `Cấp **${user.level}** \`${renderProgressBar(user.xp, xpNeeded, 10)}\` ${user.xp}/${xpNeeded} XP`
     : `Cấp **${user.level}** (${user.xp} XP)`;
 
-  return new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`👤 Hồ Sơ · ${username}`)
-    .setDescription(descParts.join('\n'))
-    .addFields(
-      { name: '💰 Tài sản', value: `**${formatCoins(user.coins)} xu**`, inline: true },
-      { name: '⭐ Cấp độ', value: levelValue, inline: true },
-      { name: '📍 Khu vực', value: `${zone.emoji} ${zone.name}`, inline: true },
-      { name: '🎣 Trang bị', value: `${rod.emoji} ${rod.name}\n${bait.emoji} ${bait.name}`, inline: true },
-      { name: '🐠 Bể cá', value: `**${aquariumSummary.fishList.length}/${user.aquarium_capacity} ô**\n(+${formatCoins(aquariumSummary.ratePerHour)} xu/h)`, inline: true },
-      { name: '📖 Bách khoa', value: `**${dexCount}/${totalFishCount}** loài`, inline: true }
-    )
-    .setThumbnail(getAssetUrl(ASSET_NAMES.IDLE_PNG))
-    .setFooter({ text: `🐟 Đã câu: ${formatCoins(user.total_caught)}  •  ⚔️ Hạ Boss: ${user.boss_kills}  •  🏆 Nặng nhất: ${heaviestText}` });
-}
-
-export function buildZoneWeatherEmbed({ user, weatherState, nowMs = Date.now() }) {
-  const current = ZONE_MAP[user.current_zone];
-  const left = formatRemaining(Math.max(0, weatherState.nextChangeAt - nowMs));
-  const lines = [
-    'Chọn khu vực câu mới bên dưới hoặc theo dõi thời tiết biển trời hiện tại.'
+  const hubRows = interactive ? buildProfileHubComponents(userId) : [];
+  const card1Items = [
+    sectionThumb(headerLines, getAssetUrl(ASSET_NAMES.IDLE_PNG), `Hồ sơ ${username}`),
+    sep(),
+    text([
+      `💰 Tài sản: **${formatCoins(user.coins)} xu** · ⭐ ${levelValue}`,
+      `📍 Khu vực: ${zone.emoji} **${zone.name}** · 📖 Bách khoa: **${dexCount}/${totalFishCount}** loài`,
+      `⚔️ Hạ Boss: **${user.boss_kills}** · 🏆 Nặng nhất: **${heaviestText}**`
+    ].join('\n')),
+    subtext(`🐟 Đã câu: ${formatCoins(user.total_caught)} con`)
   ];
-  if (weatherState.isGoldenHour) {
-    lines.push(`✨ **Giờ Vàng đang diễn ra:** x2 May Mắn & +25% giá bán *(còn ${formatRemaining(weatherState.goldenHourUntil - nowMs)})*`);
+  if (interactive) {
+    card1Items.push(sep(), hubRows[0]);
+  }
+  const card1 = card(THEME.ocean, card1Items);
+
+  if (!interactive) {
+    return v2Payload({
+      components: [card1],
+      files: getUniqueAssetFiles(ASSET_NAMES.IDLE_PNG)
+    });
   }
 
-  return new EmbedBuilder()
-    .setColor(THEME.ocean)
-    .setTitle('🗺️ Khu Vực & Thời Tiết')
-    .setDescription(lines.join('\n\n'))
-    .addFields(
-      { name: '📍 Khu vực hiện tại', value: `${current.emoji} **${current.name}**\n*${current.description}*`, inline: false },
-      { name: '🌤️ Thời tiết', value: `${weatherState.weather.emoji} **${weatherState.weather.name}**\n${weatherState.weather.description}`, inline: true },
-      { name: '⏳ Đổi thời tiết sau', value: `**${left}**`, inline: true }
-    )
-    .setFooter({ text: 'Thời tiết xoay vòng mỗi 45 phút  •  Đêm Trăng Máu mở khóa cá Thần Thoại' });
+  const btns = buildProfileSectionButtons(userId);
+  const card2 = card(THEME.teal, [
+    sectionBtn([`### 🎒 Trang Bị`, `${rod.emoji} **${rod.name}** · ${bait.emoji} **${bait.name}**`], btns.equip),
+    sep(),
+    sectionBtn(
+      [`### 🐠 Bể Cá`, `**${aquariumSummary.fishList.length}/${user.aquarium_capacity} ô** · **+${formatCoins(aquariumSummary.ratePerHour)} xu/giờ**`],
+      btns.aquarium
+    ),
+    sep(),
+    sectionBtn([`### 🏪 Cửa Hàng`, `💰 Số dư: **${formatCoins(user.coins)} xu**`], btns.shop)
+  ]);
+
+  return v2Payload({
+    components: [card1, card2, hubRows[1]],
+    files: getUniqueAssetFiles(ASSET_NAMES.IDLE_PNG)
+  });
 }
 
-export function buildLeaderboardEmbed({ metric, rows }) {
+export function buildZoneViewPayload({ user, userId = user?.user_id, unlockedZones, weatherState, nowMs = Date.now() }) {
+  const current = ZONE_MAP[user.current_zone];
+  const left = formatRemaining(Math.max(0, weatherState.nextChangeAt - nowMs));
+  const accent = weatherState.isGoldenHour
+    ? THEME.goldenHour
+    : (WEATHER_ACCENTS[weatherState.weather.id] || THEME.ocean);
+
+  const infoLines = [
+    `📍 **Khu vực hiện tại:** ${current.emoji} **${current.name}** — *${current.description}*`,
+    `🌤️ **Thời tiết:** ${weatherState.weather.emoji} **${weatherState.weather.name}** (${weatherState.weather.description}) · ⏳ Đổi sau **${left}**`
+  ];
+  if (weatherState.isGoldenHour) {
+    infoLines.push(`✨ **Giờ Vàng đang diễn ra:** ×2 May Mắn & +25% giá bán *(còn ${formatRemaining(weatherState.goldenHourUntil - nowMs)})*`);
+  }
+
+  const c = card(accent, [
+    text('## 🗺️ Khu Vực & Thời Tiết'),
+    text(infoLines.join('\n')),
+    subtext('Thời tiết xoay vòng mỗi 45 phút · Đêm Trăng Máu mở khóa cá Thần Thoại'),
+    sep(),
+    ...buildZoneComponents(userId, unlockedZones, user.current_zone)
+  ]);
+  return v2Payload({ components: [c] });
+}
+
+export function buildLeaderboardViewPayload({ ownerId, metric, rows }) {
   const titles = {
     coins: 'Phú Ông (Xu hiện có)',
     level: 'Cấp Độ Cần Thủ',
@@ -477,14 +570,18 @@ export function buildLeaderboardEmbed({ metric, rows }) {
         return `${medal} <@${r.user_id}> — **${val}**`;
       }).join('\n');
 
-  return new EmbedBuilder()
-    .setColor(THEME.gold)
-    .setTitle(`🏆 Bảng Xếp Hạng · ${titles[metric] || titles.coins}`)
-    .setDescription(body)
-    .setFooter({ text: 'Top 10 dẫn đầu  •  Bấm các nút bên dưới để đổi hạng mục' });
+  const c = card(THEME.gold, [
+    text(`## 🏆 Bảng Xếp Hạng · ${titles[metric] || titles.coins}`),
+    sep(),
+    text(body),
+    subtext('Top 10 dẫn đầu · Bấm các nút bên dưới để đổi hạng mục'),
+    sep(),
+    ...buildLeaderboardComponents(ownerId, metric)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildDexEmbed({ username, zone, zoneFish, dexMap, serverRecords }) {
+export function buildDexViewPayload({ username, userId, zone, zoneFish, dexMap, serverRecords }) {
   const unlockedCount = zoneFish.filter((f) => dexMap.has(f.id)).length;
   const bar = renderProgressBar(unlockedCount, zoneFish.length, 12);
   const lines = zoneFish.map((f) => {
@@ -492,42 +589,54 @@ export function buildDexEmbed({ username, zone, zoneFish, dexMap, serverRecords 
     const entry = dexMap.get(f.id);
     if (!entry) return `${r.emoji} **???** *(${r.name})*`;
     const srv = serverRecords.get(f.id);
-    const srvText = srv ? ` • Kỷ lục server: ${srv.max_weight}kg` : '';
+    const srvText = srv ? ` · Kỷ lục server: ${srv.max_weight}kg` : '';
     return `${r.emoji} ${f.emoji} **${f.name}** — ${entry.count} con *(Max: ${entry.max_weight}kg${srvText})*`;
   });
 
-  return new EmbedBuilder()
-    .setColor(THEME.emerald)
-    .setTitle(`📖 Bách Khoa · ${zone.emoji} ${zone.name}`)
-    .setDescription(`Tiến độ khu vực: \`${bar}\` **${unlockedCount}/${zoneFish.length}** loài\n\n${lines.join('\n')}`)
-    .setFooter({ text: `${username}  •  Chọn khu vực khác ở menu bên dưới` });
+  const c = card(THEME.emerald, [
+    text(`## 📖 Bách Khoa · ${zone.emoji} ${zone.name}`),
+    text(`Tiến độ khu vực: \`${bar}\` **${unlockedCount}/${zoneFish.length}** loài`),
+    sep(),
+    text(lines.join('\n')),
+    subtext(`${username} · Chọn khu vực khác ở menu bên dưới`),
+    sep(),
+    ...buildDexComponents(userId, zone.id)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildEquipEmbed({ rod, line, hook, bait }) {
-  return new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle('🧰 Trang Bị Hiện Tại')
-    .addFields(
-      { name: '🎣 Cần câu', value: `${rod.emoji} **${rod.name}**\n*${rod.description}*`, inline: true },
-      { name: '🧵 Dây câu', value: `${line.emoji} **${line.name}**\n*${line.description}*`, inline: true },
-      { name: '⚓ Lưỡi câu', value: `${hook.emoji} **${hook.name}**\n*${hook.description}*`, inline: true },
-      { name: '🐛 Mồi câu', value: `${bait.emoji} **${bait.name}**\n*${bait.description}*`, inline: true }
-    )
-    .setFooter({ text: 'Chọn món đã sở hữu ở các menu bên dưới để đổi ngay' });
+export function buildEquipViewPayload({ userId, ownedMap, user, rod, line, hook, bait }) {
+  const c = card(THEME.ocean, [
+    text('## 🧰 Trang Bị Hiện Tại'),
+    sep(),
+    text([
+      `🎣 **Cần câu:** ${rod.emoji} **${rod.name}** — *${rod.description}*`,
+      `🧵 **Dây câu:** ${line.emoji} **${line.name}** — *${line.description}*`,
+      `⚓ **Lưỡi câu:** ${hook.emoji} **${hook.name}** — *${hook.description}*`,
+      `🐛 **Mồi câu:** ${bait.emoji} **${bait.name}** — *${bait.description}*`
+    ].join('\n')),
+    subtext('Chọn món đã sở hữu ở các menu bên dưới để đổi ngay'),
+    sep(),
+    ...buildEquipComponents(userId, ownedMap, user)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
-export function buildTitleEmbed({ ownedCount, totalCount, currentTitle }) {
+export function buildTitleViewPayload({ userId, owned, ownedCount, totalCount, currentTitle, activeTitle }) {
   const bar = renderProgressBar(ownedCount, totalCount, 12);
   const activeText = currentTitle ? `${currentTitle.emoji} **${currentTitle.name}**` : '*Chưa gắn danh hiệu*';
   const desc = ownedCount === 0
     ? `Danh hiệu đang gắn: ${activeText}\nTiến độ: \`${bar}\` **0/${totalCount}** danh hiệu\n\n*Bạn chưa mở khóa danh hiệu nào. Hãy đi câu để mở khóa nhé!*`
     : `Danh hiệu đang gắn: ${activeText}\nTiến độ: \`${bar}\` **${ownedCount}/${totalCount}** danh hiệu`;
 
-  return new EmbedBuilder()
-    .setColor(THEME.craft)
-    .setTitle('🏅 Danh Hiệu')
-    .setDescription(desc)
-    .setFooter({ text: 'Danh hiệu sẽ hiển thị nổi bật trên Hồ Sơ Cần Thủ của bạn' });
+  const c = card(THEME.craft, [
+    text('## 🏅 Danh Hiệu'),
+    text(desc),
+    subtext('Danh hiệu sẽ hiển thị nổi bật trên Hồ Sơ Cần Thủ của bạn'),
+    sep(),
+    ...buildTitleComponents(userId, owned, activeTitle)
+  ]);
+  return v2Payload({ components: [c] });
 }
 
 export function buildSellPromptPayload({ user, userId, estimate = null }) {
@@ -616,7 +725,7 @@ export function buildBagFullView({ bagCount, bagCapacity, ownerId }) {
   });
 }
 
-export function buildStatusEmbed({ uptimeMs, memoryMb, guildCount, userCount, fishCount, weatherState, activeBoss, lastBackupDate }) {
+export function buildStatusView({ uptimeMs, memoryMb, guildCount, userCount, fishCount, weatherState, activeBoss, lastBackupDate }) {
   const totalSec = Math.max(0, Math.floor(uptimeMs / 1000));
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -625,21 +734,17 @@ export function buildStatusEmbed({ uptimeMs, memoryMb, guildCount, userCount, fi
   const bossText = activeBoss ? `${activeBoss.boss.emoji} ${activeBoss.boss.name} (${formatCoins(activeBoss.hp)} HP)` : 'Không có';
   const ghText = weatherState.isGoldenHour ? 'Đang bật ✨' : 'Chưa bật';
 
-  return new EmbedBuilder()
-    .setColor(THEME.ocean)
-    .setTitle('📊 Trạng Thái Bot Câu Cá')
-    .addFields(
-      { name: '⏱️ Hoạt động', value: `**${uptimeText}**`, inline: true },
-      { name: '🧠 RAM sử dụng', value: `**${memoryMb} MB**`, inline: true },
-      { name: '🌐 Số server', value: `**${guildCount}**`, inline: true },
-      { name: '👥 Người chơi', value: `**${formatCoins(userCount)}**`, inline: true },
-      { name: '🐟 Tổng cá đã lưu', value: `**${formatCoins(fishCount)}**`, inline: true },
-      { name: '💾 Sao lưu cuối', value: `**${lastBackupDate || 'Chưa có'}**`, inline: true },
-      { name: '🌤️ Thời tiết', value: `${weatherState.weather.emoji} ${weatherState.weather.name}`, inline: true },
-      { name: '✨ Giờ Vàng', value: ghText, inline: true },
-      { name: '🚨 Boss server', value: bossText, inline: true }
-    )
-    .setFooter({ text: 'Dữ liệu chỉ hiển thị riêng cho quản trị viên' });
+  const c = card(THEME.ocean, [
+    text('## 📊 Trạng Thái Bot Câu Cá'),
+    sep(),
+    text([
+      `⏱️ **Hoạt động:** ${uptimeText} · 🧠 **RAM:** ${memoryMb} MB · 🌐 **Server:** ${guildCount}`,
+      `👥 **Người chơi:** ${formatCoins(userCount)} · 🐟 **Cá đã lưu:** ${formatCoins(fishCount)} · 💾 **Sao lưu cuối:** ${lastBackupDate || 'Chưa có'}`,
+      `🌤️ **Thời tiết:** ${weatherState.weather.emoji} ${weatherState.weather.name} · ✨ **Giờ Vàng:** ${ghText} · 🚨 **Boss:** ${bossText}`
+    ].join('\n')),
+    subtext('Dữ liệu chỉ hiển thị riêng cho quản trị viên')
+  ]);
+  return v2Payload({ components: [c] });
 }
 
 export function buildBossEmbed({ bossState, ended = false, defeated = false, payouts = [] }) {
@@ -672,37 +777,33 @@ export function buildBossEmbed({ bossState, ended = false, defeated = false, pay
     .setFooter({ text: defeated ? 'Phần thưởng đã được gửi vào túi đồ của người tham chiến' : 'Người tham chiến vẫn nhận được xu an ủi' });
 }
 
-export function buildHelpEmbed({ isAdmin = false } = {}) {
-  const fields = [
-    {
-      name: '🎣 Câu Cá & Kinh Tế',
-      value: [
-        '`/fish` · `.f` — Quăng cần câu cá',
-        '`/afk` · `.afk` — Treo câu tự động (tối đa 8 giờ)',
-        '`/hoso` · `.hoso [@ai]` — Túi cá, Bể cá, Cửa hàng, Nhiệm vụ, Top...',
-        '`.ban [all | thuong..thanthoai]` — Bán nhanh cá chưa khóa'
-      ].join('\n')
-    },
-    {
-      name: '🐾 Thủy Thú, Săn & Đấu Trường',
-      value: [
-        '`/pet` · `.pet` — Đội Pet, Cho ăn, Tiến hóa, Đấu PvE, Chế đồ',
-        '`.san` — Chuẩn bị đi săn Thủy Thú',
-        '`/dau @ai [xu]` · `.dau @ai [xu]` — Thách đấu Pet 1v1 PvP (cược tối đa 50k)'
-      ].join('\n')
-    }
+export function buildHelpView({ isAdmin = false } = {}) {
+  const items = [
+    text('## 📘 Hướng Dẫn Nhanh — Bot Câu Cá'),
+    sep(),
+    text([
+      '**🎣 Câu Cá & Kinh Tế**',
+      '`/fish` · `.f` — Quăng cần câu cá',
+      '`/afk` · `.afk` — Treo câu tự động (tối đa 8 giờ)',
+      '`/hoso` · `.hoso [@ai]` — Túi cá, Bể cá, Cửa hàng, Nhiệm vụ, Top...',
+      '`.ban [all | thuong..thanthoai]` — Bán nhanh cá chưa khóa'
+    ].join('\n')),
+    sep(),
+    text([
+      '**🐾 Thủy Thú, Săn & Đấu Trường**',
+      '`/pet` · `.pet` — Đội Pet, Cho ăn, Tiến hóa, Đấu PvE, Chế đồ',
+      '`.san` — Chuẩn bị đi săn Thủy Thú',
+      '`/dau @ai [xu]` · `.dau @ai [xu]` — Thách đấu Pet 1v1 PvP (cược tối đa 50k)'
+    ].join('\n'))
   ];
 
   if (isAdmin) {
-    fields.push({
-      name: '🛠️ Quản Trị (`/admin`)',
-      value: '`kenh-cau` · `kenh-sukien` · `goi-boss` · `gio-vang` · `trang-thai` *(+ `thuong` · `backup` cho Chủ bot)*'
-    });
+    items.push(
+      sep(),
+      text('**🛠️ Quản Trị (`/admin`)**\n`kenh-cau` · `kenh-sukien` · `goi-boss` · `gio-vang` · `trang-thai` *(+ `thuong` · `backup` cho Chủ bot)*')
+    );
   }
 
-  return new EmbedBuilder()
-    .setColor(THEME.ocean)
-    .setTitle('📘 Hướng Dẫn Nhanh — Bot Câu Cá')
-    .addFields(...fields)
-    .setFooter({ text: 'Mẹo: Mọi thao tác phụ đều nằm sẵn trên nút bấm trong /fish và /pet' });
+  items.push(subtext('Mẹo: Mọi thao tác phụ đều nằm sẵn trên nút bấm trong /fish và /pet'));
+  return v2Payload({ components: [card(THEME.ocean, items)] });
 }

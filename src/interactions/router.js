@@ -73,6 +73,7 @@ async function handleHub({ ctx, interaction, action, userId, username, guildId }
   if (action === 'aquarium') return updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
   if (action === 'chest') return updateInPlace(interaction, buildChestView(ctx, userId, username));
   if (action === 'craft') return updateInPlace(interaction, buildCraftView(ctx, userId, username));
+  if (action === 'quest') return updateInPlace(interaction, buildQuestView(ctx, userId, username));
   if (action === 'more') {
     const choice = interaction.values[0];
     if (choice === 'zone') return updateInPlace(interaction, buildZoneView(ctx, userId, guildId));

@@ -1,5 +1,5 @@
 import { MessageFlags } from 'discord.js';
-import { FISH_LIST, RARITIES } from '../data/fish.js';
+import { FISH_LIST } from '../data/fish.js';
 import { CHESTS, ITEM_MAP } from '../data/items.js';
 import { TITLE_MAP, TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
@@ -11,45 +11,31 @@ import { getLeaderboard } from '../game/leaderboard.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
-import { ASSET_NAMES, getAssetFiles } from '../ui/assets.js';
-import { toV2UpdatePayload } from '../ui/v2.js';
+import { THEME } from '../ui/theme.js';
+import { card, text, toV2UpdatePayload, v2Payload } from '../ui/v2.js';
 import {
   buildAfkBlockedView,
-  buildAfkEmbed,
-  buildAquariumEmbed,
+  buildAfkViewPayload,
+  buildAquariumViewPayload,
   buildBagFullView,
   buildBagViewPayload,
   buildCatchResultView,
-  buildChestEmbed,
-  buildCraftEmbed,
-  buildDexEmbed,
-  buildEquipEmbed,
+  buildChestViewPayload,
+  buildCraftViewPayload,
+  buildDexViewPayload,
+  buildEquipViewPayload,
   buildFishDashboardView,
-  buildHelpEmbed,
-  buildLeaderboardEmbed,
+  buildHelpView as buildHelpV2View,
+  buildLeaderboardViewPayload,
   buildMinigameView,
-  buildProfileEmbed,
-  buildQuestEmbed,
+  buildProfileViewPayload,
+  buildQuestViewPayload,
   buildRareCatchSpotlightView,
   buildSellPromptPayload,
-  buildShopEmbed,
-  buildTitleEmbed,
-  buildZoneWeatherEmbed
+  buildShopViewPayload,
+  buildTitleViewPayload,
+  buildZoneViewPayload
 } from '../ui/embeds.js';
-import {
-  buildAfkComponents,
-  buildAquariumComponents,
-  buildChestComponents,
-  buildCraftComponents,
-  buildDexComponents,
-  buildEquipComponents,
-  buildLeaderboardComponents,
-  buildProfileHubComponents,
-  buildQuestComponents,
-  buildShopComponents,
-  buildTitleComponents,
-  buildZoneComponents
-} from '../ui/components.js';
 
 /**
  * Chuẩn hóa payload khi cập nhật in-place để xóa sạch tệp đính kèm cũ nếu chuyển màn hình.
@@ -90,34 +76,27 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
   const nowMs = Date.now();
   const user = interactive ? ctx.repo.getOrCreateUser(userId, nowMs) : ctx.repo.getUser(userId);
   if (!user) {
-    return {
-      content: `ℹ️ **${username}** chưa bắt đầu câu cá!`,
-      embeds: [],
-      components: [],
-      files: []
-    };
+    return v2Payload({
+      components: [card(THEME.muted, [text(`ℹ️ **${username}** chưa bắt đầu câu cá!`)])]
+    });
   }
   const dexRows = ctx.repo.listUserDex(userId);
   const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs, guildId);
   const title = user.active_title ? TITLE_MAP[user.active_title] : null;
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
 
-  return {
-    embeds: [
-      buildProfileEmbed({
-        username,
-        user,
-        dexCount: dexRows.length,
-        totalFishCount: FISH_LIST.length,
-        aquariumSummary,
-        title,
-        weatherState,
-        xpNeeded: xpToNextLevel(user.level)
-      })
-    ],
-    components: interactive ? buildProfileHubComponents(userId) : [],
-    files: getAssetFiles(ASSET_NAMES.IDLE_PNG)
-  };
+  return buildProfileViewPayload({
+    username,
+    userId,
+    user,
+    dexCount: dexRows.length,
+    totalFishCount: FISH_LIST.length,
+    aquariumSummary,
+    title,
+    weatherState,
+    xpNeeded: xpToNextLevel(user.level),
+    interactive
+  });
 }
 
 export function buildBagView(ctx, userId, username, page = 1) {
@@ -133,29 +112,20 @@ export function buildBagView(ctx, userId, username, page = 1) {
 export function buildShopView(ctx, userId, username, category = 'rod') {
   const user = ctx.repo.getOrCreateUser(userId);
   const ownedSet = new Set(ctx.repo.listUserItems(userId).map((i) => i.item_id));
-  return {
-    embeds: [buildShopEmbed({ username, user, category, ownedSet })],
-    components: buildShopComponents(userId, category, ownedSet, user)
-  };
+  return buildShopViewPayload({ username, userId, user, category, ownedSet });
 }
 
 export function buildAquariumView(ctx, userId, username, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId);
   const summary = getAquariumSummary(ctx.repo, userId, Date.now(), guildId);
   const bagFish = ctx.repo.listAquariumCandidates(userId, 25);
-  return {
-    embeds: [buildAquariumEmbed({ username, summary, user })],
-    components: buildAquariumComponents(userId, summary.fishList, bagFish)
-  };
+  return buildAquariumViewPayload({ username, userId, summary, user, bagFish });
 }
 
 export function buildChestView(ctx, userId, username) {
   ctx.repo.getOrCreateUser(userId);
   const counts = Object.fromEntries(CHESTS.map((c) => [c.id, ctx.repo.getItemQty(userId, c.id)]));
-  return {
-    embeds: [buildChestEmbed({ username, counts })],
-    components: buildChestComponents(userId, counts)
-  };
+  return buildChestViewPayload({ username, userId, counts });
 }
 
 export function buildCraftView(ctx, userId, username) {
@@ -163,10 +133,7 @@ export function buildCraftView(ctx, userId, username) {
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
   const activeBuffs = ctx.repo.getActiveBuffs(userId, nowMs);
-  return {
-    embeds: [buildCraftEmbed({ username, user, itemMap, activeBuffs })],
-    components: buildCraftComponents(userId)
-  };
+  return buildCraftViewPayload({ username, userId, user, itemMap, activeBuffs });
 }
 
 export function buildQuestView(ctx, userId, username) {
@@ -174,10 +141,7 @@ export function buildQuestView(ctx, userId, username) {
   const user = ctx.repo.getOrCreateUser(userId, now.getTime());
   const quests = getOrGenerateDailyQuests(ctx.db, ctx.repo, userId, now);
   const hasClaimable = quests.some((q) => !q.claimed && q.progress >= q.target);
-  return {
-    embeds: [buildQuestEmbed({ username, user, quests })],
-    components: buildQuestComponents(userId, hasClaimable)
-  };
+  return buildQuestViewPayload({ username, userId, user, quests, hasClaimable });
 }
 
 export function buildZoneView(ctx, userId, guildId = '') {
@@ -185,18 +149,12 @@ export function buildZoneView(ctx, userId, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const unlocked = JSON.parse(user.unlocked_zones || '["ao_lang"]');
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
-  return {
-    embeds: [buildZoneWeatherEmbed({ user, weatherState, nowMs })],
-    components: buildZoneComponents(userId, unlocked, user.current_zone)
-  };
+  return buildZoneViewPayload({ user, userId, unlockedZones: unlocked, weatherState, nowMs });
 }
 
 export function buildLeaderboardView(ctx, ownerId, metric = 'coins') {
   const rows = getLeaderboard(ctx.db, metric, 10);
-  return {
-    embeds: [buildLeaderboardEmbed({ metric, rows })],
-    components: buildLeaderboardComponents(ownerId, metric)
-  };
+  return buildLeaderboardViewPayload({ ownerId, metric, rows });
 }
 
 export function buildDexView(ctx, userId, username, zoneId = null) {
@@ -206,10 +164,7 @@ export function buildDexView(ctx, userId, username, zoneId = null) {
   const zoneFish = FISH_LIST.filter((f) => f.zoneId === targetZoneId);
   const dexMap = new Map(ctx.repo.listUserDex(userId).map((d) => [d.fish_id, d]));
   const serverRecords = ctx.repo.getServerRecordWeights(zoneFish.map((f) => f.id));
-  return {
-    embeds: [buildDexEmbed({ username, zone, zoneFish, dexMap, serverRecords })],
-    components: buildDexComponents(userId, targetZoneId)
-  };
+  return buildDexViewPayload({ username, userId, zone, zoneFish, dexMap, serverRecords });
 }
 
 export function buildEquipView(ctx, userId) {
@@ -219,10 +174,7 @@ export function buildEquipView(ctx, userId) {
   const line = ITEM_MAP[user.equipped_line] || ITEM_MAP.line_basic;
   const hook = ITEM_MAP[user.equipped_hook] || ITEM_MAP.hook_iron;
   const bait = ITEM_MAP[user.equipped_bait] || ITEM_MAP.bait_basic;
-  return {
-    embeds: [buildEquipEmbed({ rod, line, hook, bait })],
-    components: buildEquipComponents(userId, ownedMap, user)
-  };
+  return buildEquipViewPayload({ userId, ownedMap, user, rod, line, hook, bait });
 }
 
 export function buildTitleView(ctx, userId) {
@@ -230,10 +182,14 @@ export function buildTitleView(ctx, userId) {
   evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
   const owned = ctx.repo.listUserTitles(userId).map((t) => t.title_id);
   const current = user.active_title ? TITLE_MAP[user.active_title] : null;
-  return {
-    embeds: [buildTitleEmbed({ ownedCount: owned.length, totalCount: TITLES.length, currentTitle: current })],
-    components: buildTitleComponents(userId, owned, user.active_title)
-  };
+  return buildTitleViewPayload({
+    userId,
+    owned,
+    ownedCount: owned.length,
+    totalCount: TITLES.length,
+    currentTitle: current,
+    activeTitle: user.active_title
+  });
 }
 
 export function buildSellPromptView(ctx, userId, guildId = '') {
@@ -243,7 +199,7 @@ export function buildSellPromptView(ctx, userId, guildId = '') {
 }
 
 export function buildHelpView({ isAdmin = false } = {}) {
-  return { embeds: [buildHelpEmbed({ isAdmin })] };
+  return buildHelpV2View({ isAdmin });
 }
 
 export function buildAfkView(ctx, userId, username, guildId = '', lastReport = null) {
@@ -251,22 +207,14 @@ export function buildAfkView(ctx, userId, username, guildId = '', lastReport = n
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const summary = getAfkSummary(ctx.repo, userId, guildId, nowMs);
 
-  return {
-    embeds: [
-      buildAfkEmbed({
-        username,
-        user,
-        summary,
-        xpNeeded: xpToNextLevel(user.level),
-        lastReport
-      })
-    ],
-    components: buildAfkComponents(userId, {
-      isActive: summary.isActive,
-      hasPending: summary.pendingCatches > 0
-    }),
-    files: getAssetFiles(ASSET_NAMES.IDLE_GIF)
-  };
+  return buildAfkViewPayload({
+    username,
+    user,
+    userId,
+    summary,
+    xpNeeded: xpToNextLevel(user.level),
+    lastReport
+  });
 }
 
 export async function broadcastRareCatchIfNeeded(channel, username, outcome, zoneName = '') {

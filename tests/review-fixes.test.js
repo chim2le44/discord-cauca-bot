@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
+import { MessageFlags } from 'discord.js';
 import { initDatabase, backupDatabase, acquireProcessLock, pruneOldQuests } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { createBossManager } from '../src/game/boss.js';
@@ -29,8 +30,8 @@ test('listAquariumCandidates and buildAquariumView prioritize highest-price fish
   const candidates = repo.listAquariumCandidates('u1', 25);
   assert.equal(candidates[0].id, mythicId);
   const view = buildAquariumView({ db, repo }, 'u1', 'Minh');
-  const addMenu = view.components.find((row) => row.components[0].data.custom_id.startsWith('aq:add:'));
-  assert.equal(addMenu.components[0].options[0].data.value, String(mythicId));
+  const addMenu = inspectV2Components(view.components).actionRows.find((row) => row.components[0].custom_id.startsWith('aq:add:'));
+  assert.equal(addMenu.components[0].options[0].value, String(mythicId));
   db.close();
 });
 
@@ -92,8 +93,9 @@ test('read-only profile lookup does not create user row and bag page floors deci
 
   const missingView = buildProfileHubView({ db, repo }, 'ghost_1', 'Ghost', { interactive: false });
   assert.equal(repo.getUser('ghost_1'), null);
-  assert.ok(missingView.content.includes('chưa bắt đầu'));
-  assert.equal(missingView.components.length, 0);
+  const missingStats = inspectV2Components(missingView.components);
+  assert.ok(missingStats.textContents.join('\n').includes('chưa bắt đầu'));
+  assert.equal(missingStats.actionRows.length, 0);
 
   repo.getOrCreateUser('u1');
   const bagView = buildBagView({ db, repo }, 'u1', 'Minh', 1.5);
@@ -113,7 +115,7 @@ test('buildDexView uses idx_user_dex_fish_weight to batch server records', () =>
   repo.recordDexCatch('u2', 'ca_ro', 0.62);
 
   const view = buildDexView({ db, repo }, 'u1', 'Minh', 'ao_lang');
-  assert.ok(view.embeds[0].data.description.includes('Kỷ lục server: 0.62kg'));
+  assert.ok(inspectV2Components(view.components).textContents.join('\n').includes('Kỷ lục server: 0.62kg'));
   db.close();
 });
 
@@ -273,8 +275,9 @@ test('v1.1 polish: PID lock, 30-day quest pruning, starter gift, sell estimate, 
   repo.addItem('newbie_1', 'rod_carbon', 1);
   repo.updateUser('newbie_1', { equipped_rod: 'rod_carbon' });
   const shopView = buildShopView({ db, repo }, 'newbie_1', 'TanThu', 'rod');
-  assert.ok(shopView.embeds[0].data.description.includes('Đang dùng'));
-  assert.ok(shopView.embeds[0].data.description.includes('Đã sở hữu'));
+  const shopText = inspectV2Components(shopView.components).textContents.join('\n');
+  assert.ok(shopText.includes('Đang dùng'));
+  assert.ok(shopText.includes('Đã sở hữu'));
 
   // 6. Bot owner guard + /admin trang-thai & thuong gating
   const owners = new Set(['owner_1']);
@@ -294,7 +297,9 @@ test('v1.1 polish: PID lock, 30-day quest pruning, starter gift, sell estimate, 
       reply: async (p) => { statusReply = p; }
     }
   );
-  assert.ok(statusReply.embeds[0].data.title.includes('Trạng Thái'));
+  assert.equal(Boolean(statusReply.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal(Boolean(statusReply.flags & MessageFlags.Ephemeral), true);
+  assert.ok(inspectV2Components(statusReply.components).textContents.join('\n').includes('Trạng Thái'));
 
   let deniedReply = null;
   await executeAdmin(

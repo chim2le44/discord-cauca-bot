@@ -12,7 +12,8 @@ import {
   MAX_AQUARIUM_CAPACITY
 } from '../src/game/economy.js';
 import { buildShopComponents, buildEquipComponents } from '../src/ui/components.js';
-import { buildShopEmbed } from '../src/ui/embeds.js';
+import { buildShopViewPayload } from '../src/ui/embeds.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 import { ALL_ITEMS } from '../src/data/items.js';
 
 test('sellFish never sells locked or aquarium fish and cannot double-sell', () => {
@@ -75,8 +76,10 @@ test('expanded upgrades work beyond old caps and stay within Discord embed/selec
 
   const user = repo.getUser('u_cap');
   for (const cat of ['rod', 'line', 'hook', 'bait', 'upgrade']) {
-    const embed = buildShopEmbed({ username: 'Minh', user, category: cat });
-    assert.ok(embed.data.description.length <= 4096, `shop ${cat} embed too long`);
+    const view = buildShopViewPayload({ username: 'Minh', userId: 'u_cap', user, category: cat });
+    const stats = inspectV2Components(view.components);
+    assert.ok(stats.componentCount <= 40, `shop ${cat} components > 40`);
+    assert.ok(stats.textLength <= 4000, `shop ${cat} text > 4000`);
     const rows = buildShopComponents('u_cap', cat);
     for (const row of rows) {
       const comp = row.components[0];

@@ -9,7 +9,8 @@ import { guildStateKey } from '../../db/repositories.js';
 import { getWeatherState, activateGoldenHour } from '../../game/weather.js';
 import { getAllowedChannels, isAdminMember, isBotOwner } from '../../interactions/guards.js';
 import { buildBossComponents } from '../../ui/components.js';
-import { buildBossEmbed, buildStatusEmbed, formatCoins } from '../../ui/embeds.js';
+import { buildBossEmbed, buildStatusView, formatCoins } from '../../ui/embeds.js';
+import { withEphemeral } from '../../ui/v2.js';
 
 const MAX_DISCORD_UPLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);
 const gzipAsync = promisify(zlib.gzip);
@@ -199,7 +200,7 @@ export async function execute(ctx, interaction) {
 
   if (sub === 'trang-thai') {
     const stats = repo.getBotStats();
-    const embed = buildStatusEmbed({
+    const view = buildStatusView({
       uptimeMs: Date.now() - (ctx.startedAt || Date.now()),
       memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
       guildCount: interaction.client.guilds.cache.size,
@@ -209,7 +210,7 @@ export async function execute(ctx, interaction) {
       activeBoss: bossManager.getActiveBoss(guildId),
       lastBackupDate: repo.getServerState('last_backup_date', 'Chưa có')
     });
-    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    return interaction.reply(withEphemeral(view));
   }
 
   if (sub === 'thuong') {

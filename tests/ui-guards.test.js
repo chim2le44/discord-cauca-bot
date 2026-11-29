@@ -12,12 +12,16 @@ import {
   extractOwnerId,
   isAdminMember
 } from '../src/interactions/guards.js';
-import { formatCoins, renderProgressBar, buildHelpEmbed } from '../src/ui/embeds.js';
+import { formatCoins, renderProgressBar } from '../src/ui/embeds.js';
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, PET_ASSET_NAMES, getAssetPath, getPetAssetName, getHuntResultGifName } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
 import { handlePrefixMessage, parsePrefixCommand } from '../src/commands/prefix/index.js';
-import { buildDashboardView, buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
+import { createMinigameManager } from '../src/game/minigame.js';
+import {
+  buildChestView, buildDashboardView, buildDexView, buildEquipView,
+  buildHelpView, buildProfileHubView, buildQuestView, buildTitleView
+} from '../src/interactions/views.js';
 import { inspectV2Components } from '../src/ui/v2.js';
 
 export function assertValidV2Payload(payload, { allowEphemeral = false } = {}) {
@@ -143,45 +147,54 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   assert.ok(dashStats.mediaUrls.some((u) => u.includes('kafka_idle.gif')));
 
   const selfView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: true });
-  assert.equal(selfView.components.length, 2);
+  const selfStats = assertValidV2Payload(selfView);
+  assert.equal(selfView.components.length, 3); // Card 1 + Card 2 + hub:more Select Row
   assert.equal(selfView.files.length, 0);
-  assert.ok(selfView.embeds[0].data.thumbnail.url.startsWith('https://'));
-  assert.ok(selfView.embeds[0].data.thumbnail.url.includes('kafka_idle.png'));
+  assert.ok(selfStats.mediaUrls.some((u) => u.startsWith('https://') && u.includes('kafka_idle.png')));
+  for (const id of ['fish:home:u1', 'pet:home:u1', 'afk:home:u1', 'hub:quest:u1', 'hub:equip:u1', 'hub:aquarium:u1', 'hub:shop:u1', 'hub:more:u1']) {
+    assert.ok(selfStats.customIds.includes(id), `missing profile hub customId ${id}`);
+  }
+
   const otherView = buildProfileHubView({ db, repo }, 'u1', 'Minh', { interactive: false });
-  assert.equal(otherView.components.length, 0);
+  const otherStats = assertValidV2Payload(otherView);
+  assert.equal(otherStats.actionRows.length, 0);
+  assert.equal(otherStats.customIds.length, 0);
 
   const equipView = buildEquipView({ db, repo }, 'u1');
-  assert.equal(equipView.embeds[0].data.fields.length, 4);
+  assertValidV2Payload(equipView);
   const titleView = buildTitleView({ db, repo }, 'u1');
-  assert.ok(titleView.embeds[0].data.description.includes('Tiến độ:'));
+  const titleStats = assertValidV2Payload(titleView);
+  assert.ok(titleStats.textContents.join('\n').includes('Tiến độ:'));
   const dexView = buildDexView({ db, repo }, 'u1', 'Minh', 'vuc_sau');
-  assert.ok(dexView.embeds[0].data.description.length <= 4096);
+  assertValidV2Payload(dexView);
+  const chestView = buildChestView({ db, repo }, 'u1', 'Minh');
+  const chestStats = assertValidV2Payload(chestView);
+  assert.ok(chestStats.customIds.includes('chest:open:wood_chest:u1'));
+  const questView = buildQuestView({ db, repo }, 'u1', 'Minh');
+  const questStats = assertValidV2Payload(questView);
+  assert.ok(questStats.customIds.includes('quest:daily:u1'));
   db.close();
 });
 
 test('.hd alias maps to help, cleans fields, and gates /admin block by permission', async () => {
   assert.deepEqual(parsePrefixCommand('.hd'), { cmd: 'help', args: [] });
-  const userEmbed = buildHelpEmbed({ isAdmin: false }).toJSON();
-  assert.equal(userEmbed.fields.length, 2);
-  for (const field of userEmbed.fields) {
-    assert.ok(field.value.length > 0 && field.value.length <= 1024, `field ${field.name} length ${field.value.length}`);
-  }
-  const userCombined = userEmbed.fields.map((f) => f.value).join('\n');
+  const userHelp = buildHelpView({ isAdmin: false });
+  const userStats = assertValidV2Payload(userHelp);
+  const userCombined = userStats.textContents.join('\n');
   for (const token of ['/fish', '.f', '/afk', '/hoso', '.ban', '/pet', '.san', '/dau']) {
-    assert.ok(userCombined.includes(token), `missing ${token} in user help embed`);
+    assert.ok(userCombined.includes(token), `missing ${token} in user help view`);
   }
   assert.equal(userCombined.includes('/admin'), false);
   assert.equal(userCombined.includes('.chetao'), false);
 
-  const adminEmbed = buildHelpEmbed({ isAdmin: true }).toJSON();
-  assert.equal(adminEmbed.fields.length, 3);
-  assert.ok(adminEmbed.fields[2].value.includes('kenh-cau'));
-  assert.ok(adminEmbed.fields[2].value.length <= 1024);
+  const adminHelp = buildHelpView({ isAdmin: true });
+  const adminStats = assertValidV2Payload(adminHelp);
+  assert.ok(adminStats.textContents.join('\n').includes('kenh-cau'));
 
   // Prefix .hd hides /admin for regular user and shows /admin for bot owner or ManageGuild member
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
-  const ctx = { db, repo, ownerIds: new Set(['owner1']) };
+  const ctx = { db, repo, ownerIds: new Set(['owner1']), minigameManager: createMinigameManager() };
   let normalReply = null;
   await handlePrefixMessage(ctx, {
     author: { id: 'u_normal', username: 'A', bot: false },
@@ -192,7 +205,8 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
     content: '.hd',
     reply: async (p) => { normalReply = p; }
   });
-  assert.equal(normalReply.embeds[0].toJSON().fields.length, 2);
+  assert.equal(normalReply.flags, MessageFlags.IsComponentsV2);
+  assert.equal(inspectV2Components(normalReply.components).textContents.join('\n').includes('/admin'), false);
 
   let ownerReply = null;
   await handlePrefixMessage(ctx, {
@@ -203,7 +217,8 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
     content: '.hd',
     reply: async (p) => { ownerReply = p; }
   });
-  assert.equal(ownerReply.embeds[0].toJSON().fields.length, 3);
+  assert.equal(ownerReply.flags, MessageFlags.IsComponentsV2);
+  assert.ok(inspectV2Components(ownerReply.components).textContents.join('\n').includes('/admin'));
 
   let noMemberReply = null;
   await handlePrefixMessage({ db, repo }, {
@@ -214,7 +229,7 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
     content: '.hd',
     reply: async (p) => { noMemberReply = p; }
   });
-  assert.equal(noMemberReply.embeds[0].toJSON().fields.length, 2);
+  assert.equal(inspectV2Components(noMemberReply.components).textContents.join('\n').includes('/admin'), false);
 
   let guildAdminReply = null;
   await handlePrefixMessage(ctx, {
@@ -226,7 +241,32 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
     content: '.hd',
     reply: async (p) => { guildAdminReply = p; }
   });
-  assert.equal(guildAdminReply.embeds[0].toJSON().fields.length, 3);
+  assert.ok(inspectV2Components(guildAdminReply.components).textContents.join('\n').includes('/admin'));
+
+  // Prefix .f and .hoso preserve IsComponentsV2 flag
+  let fReply = null;
+  await handlePrefixMessage(ctx, {
+    author: { id: 'u_prefix_v2', username: 'Minh', bot: false },
+    member: { displayName: 'Minh' },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.f',
+    reply: async (p) => { fReply = p; }
+  });
+  assert.equal(fReply.flags, MessageFlags.IsComponentsV2);
+
+  let hosoReply = null;
+  await handlePrefixMessage(ctx, {
+    author: { id: 'u_prefix_v2', username: 'Minh', bot: false },
+    member: { displayName: 'Minh' },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.hoso',
+    reply: async (p) => { hosoReply = p; }
+  });
+  assert.equal(hosoReply.flags, MessageFlags.IsComponentsV2);
   db.close();
 });
 

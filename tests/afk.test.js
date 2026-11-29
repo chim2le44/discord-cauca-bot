@@ -10,6 +10,7 @@ import { castRod, releaseCastingLock } from '../src/game/fishing.js';
 import { AFK_MAX_DURATION_MS, computeAfkRarityWeights, getAfkIntervalMs, getAfkSummary, settleAfk, startAfk } from '../src/game/afk.js';
 import { activateGoldenHour } from '../src/game/weather.js';
 import { ASSET_NAMES } from '../src/ui/assets.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 
 test('getAfkIntervalMs scales with rod tier and speed buff and caps rarity weights at epic', () => {
   assert.equal(getAfkIntervalMs({ tier: 1 }, false), 180_000);
@@ -28,9 +29,11 @@ test('startAfk, getAfkSummary 8h cap, manual cast lock, and minigame lock mutual
   const t0 = 1_700_000_000_000;
 
   const idleView = buildAfkView({ db, repo }, 'u1', 'Minh', 'g1');
-  assert.ok(idleView.embeds[0].data.image.url.includes(ASSET_NAMES.IDLE_GIF));
-  assert.equal(idleView.embeds[0].data.fields.length, 6);
-  assert.equal(idleView.components[0].components[0].data.custom_id, 'afk:start:u1');
+  assert.equal(Boolean(idleView.flags & MessageFlags.IsComponentsV2), true);
+  const idleStats = inspectV2Components(idleView.components);
+  assert.ok(idleStats.mediaUrls.some((u) => u.includes(ASSET_NAMES.IDLE_GIF)));
+  assert.ok(idleStats.customIds.includes('afk:start:u1'));
+  assert.ok(idleStats.componentCount <= 40);
 
   const s1 = startAfk({ db, repo, userId: 'u1', guildId: 'g1', nowMs: t0 });
   assert.equal(s1.ok, true);
@@ -55,7 +58,6 @@ test('startAfk, getAfkSummary 8h cap, manual cast lock, and minigame lock mutual
     }
   );
   assert.equal(blockedReply.flags, MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
-  const { inspectV2Components } = await import('../src/ui/v2.js');
   assert.ok(inspectV2Components(blockedReply.components).customIds.includes('afk:home:u1'));
 
   // Summary caps elapsed time at 8h
@@ -183,8 +185,10 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
     }
   );
   assert.equal(handled, true);
-  assert.ok(prefixReply.embeds[0].data.title.includes('Treo Câu AFK'));
-  assert.ok(prefixReply.embeds[0].data.image.url.includes(ASSET_NAMES.IDLE_GIF));
+  assert.equal(prefixReply.flags, MessageFlags.IsComponentsV2);
+  const prefixStats = inspectV2Components(prefixReply.components);
+  assert.ok(prefixStats.textContents.join('\n').includes('Treo Câu AFK'));
+  assert.ok(prefixStats.mediaUrls.some((u) => u.includes(ASSET_NAMES.IDLE_GIF)));
 
   // hub:more -> afk
   let hubEdited = null;
@@ -198,7 +202,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
       update: async (p) => { hubEdited = p; }
     }
   );
-  assert.ok(hubEdited.embeds[0].data.title.includes('Treo Câu AFK'));
+  assert.ok(inspectV2Components(hubEdited.components).textContents.join('\n').includes('Treo Câu AFK'));
 
   // afk:start:u1 -> starts session
   let startEdited = null;
@@ -213,7 +217,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
     }
   );
   assert.ok(repo.getAfkSession('u1'));
-  assert.ok(startEdited.embeds[0].data.title.includes('Đang treo máy'));
+  assert.ok(inspectV2Components(startEdited.components).textContents.join('\n').includes('Đang treo máy'));
 
   // Rewind started_at by 10 minutes so afk:stop settles real catches via router
   repo.upsertAfkSession('u1', {
@@ -234,7 +238,7 @@ test('router handles hub:more -> afk, afk:* buttons, and .afk prefix command', a
     }
   );
   assert.equal(repo.getAfkSession('u1'), null);
-  assert.ok(stopEdited.embeds[0].data.description.includes('Đã dừng & thu hoạch AFK'));
+  assert.ok(inspectV2Components(stopEdited.components).textContents.join('\n').includes('Đã dừng & thu hoạch AFK'));
   assert.ok(repo.getUser('u1').total_caught >= 3);
 
   db.close();
@@ -326,9 +330,9 @@ test('AFK panel renders live Discord timestamps, tracks messageId, and detaches 
       update: async (p) => { startPayload = p; }
     }
   );
-  const desc = startPayload.embeds[0].data.description;
-  assert.ok(desc.includes('<t:') && desc.includes(':R>'), 'active AFK embed should include Discord live timestamps');
-  assert.ok(startPayload.embeds[0].data.footer.text.includes('Tự cập nhật 10p/lần'));
+  const desc = inspectV2Components(startPayload.components).textContents.join('\n');
+  assert.ok(desc.includes('<t:') && desc.includes(':R>'), 'active AFK card should include Discord live timestamps');
+  assert.ok(desc.includes('Tự cập nhật 10p/lần'));
 
   const tracked = repo.getAfkSession('u_track');
   assert.equal(tracked.channel_id, 'ch_afk');

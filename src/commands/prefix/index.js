@@ -16,6 +16,7 @@ import {
   executePvpChallengeFlow
 } from '../../interactions/petViews.js';
 import { formatCoins } from '../../ui/embeds.js';
+import { stripEphemeralFlag } from '../../ui/v2.js';
 
 const ALIAS_MAP = {
   f: 'f',
@@ -74,7 +75,11 @@ export async function handlePrefixMessage(ctx, message) {
 
   const userId = message.author.id;
   const username = message.member?.displayName || message.author.username;
-  const sendFn = (payload) => message.reply({ ...payload, ephemeral: undefined, flags: undefined });
+  const sendFn = (payload) => message.reply({
+    ...payload,
+    ephemeral: undefined,
+    flags: stripEphemeralFlag(payload?.flags)
+  });
 
   switch (parsed.cmd) {
     case 'f':
