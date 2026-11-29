@@ -131,3 +131,55 @@ export function claimAquariumCoins({ db, repo, userId, guildId = '', nowMs = Dat
     return { ok: true, claimedCoins: totalClaimable, newBalance: updated.coins };
   });
 }
+
+/**
+ * Tự động lấp các ô trống trong Bể cá bằng những con cá sinh xu/giờ cao nhất trong giỏ.
+ */
+export function autoFillAquarium({ db, repo, userId, guildId = '', nowMs = Date.now() }) {
+  return runInTransaction(db, () => {
+    const user = repo.getOrCreateUser(userId, nowMs);
+    const aqFish = repo.listBagFish(userId, { limit: 50, offset: 0, inAquarium: 1 });
+    const emptySlots = Math.max(0, user.aquarium_capacity - aqFish.length);
+    if (emptySlots === 0) {
+      return { ok: false, reason: 'aquarium_full', capacity: user.aquarium_capacity };
+    }
+
+    const candidates = db.prepare('SELECT * FROM inventory_fish WHERE user_id = ? AND in_aquarium = 0').all(userId);
+    if (candidates.length === 0) {
+      return { ok: false, reason: 'no_candidates' };
+    }
+
+    candidates.sort((a, b) => (
+      getCoinsPerHour(b) - getCoinsPerHour(a)
+      || b.price - a.price
+      || b.id - a.id
+    ));
+    const selected = candidates.slice(0, emptySlots);
+
+    const weatherId = getWeatherState(repo, nowMs, guildId).weather.id;
+    const petBonuses = getActivePetBonuses(repo, userId, weatherId);
+    const { accruedCoins } = computeAccrued(user, aqFish, nowMs, petBonuses.aquariumBonus);
+    const bankedCoins = (user.aquarium_banked_coins || 0) + accruedCoins;
+
+    const updateStmt = db.prepare('UPDATE inventory_fish SET in_aquarium = 1 WHERE user_id = ? AND id = ? AND in_aquarium = 0');
+    for (const fish of selected) {
+      updateStmt.run(userId, fish.id);
+    }
+
+    repo.updateUser(userId, {
+      aquarium_banked_coins: bankedCoins,
+      aquarium_last_claim_at: nowMs
+    });
+
+    const newAqFish = [...aqFish, ...selected];
+    const { ratePerHour } = computeAccrued(user, newAqFish, nowMs, petBonuses.aquariumBonus);
+
+    return {
+      ok: true,
+      addedCount: selected.length,
+      addedFish: selected,
+      totalRatePerHour: ratePerHour,
+      bankedCoins
+    };
+  });
+}

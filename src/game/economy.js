@@ -19,6 +19,12 @@ export function getAquariumUpgradeCost(currentCapacity) {
   return 2500 + stepIndex * 2000;
 }
 
+function computeSellMultiplier(repo, userId, guildId = '', nowMs = Date.now()) {
+  const weatherState = getWeatherState(repo, nowMs, guildId);
+  const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
+  return Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0) + petBonuses.sellBonus).toFixed(2));
+}
+
 /**
  * Ước tính nhanh số cá hợp lệ và tổng xu thu về nếu bán ngay (không thay đổi DB).
  */
@@ -30,15 +36,50 @@ export function getSellEstimate({ db, repo, userId, scope = 'all', guildId = '',
     ? db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').get(userId)
     : db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0 AND rarity = ?').get(userId, scope);
 
-  const weatherState = getWeatherState(repo, nowMs, guildId);
-  const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
-  const multiplier = Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0) + petBonuses.sellBonus).toFixed(2));
+  const multiplier = computeSellMultiplier(repo, userId, guildId, nowMs);
   const baseTotal = stats?.total || 0;
   return {
     count: stats?.cnt || 0,
     baseTotal,
     estimatedCoins: Math.round(baseTotal * multiplier),
     multiplier
+  };
+}
+
+/**
+ * Ước tính số lượng và xu thu về theo từng bậc hiếm (không thay đổi DB).
+ */
+export function getSellEstimatesByTier({ db, repo, userId, guildId = '', nowMs = Date.now() }) {
+  const rows = db.prepare(`
+    SELECT rarity, COUNT(*) AS cnt, COALESCE(SUM(price), 0) AS total
+    FROM inventory_fish
+    WHERE user_id = ? AND locked = 0 AND in_aquarium = 0
+    GROUP BY rarity
+  `).all(userId);
+
+  const multiplier = computeSellMultiplier(repo, userId, guildId, nowMs);
+  const byRarity = Object.fromEntries(RARITY_KEYS.map((r) => [r, { count: 0, baseTotal: 0, estimatedCoins: 0 }]));
+  let totalCount = 0;
+  let totalBase = 0;
+
+  for (const row of rows) {
+    if (!byRarity[row.rarity]) continue;
+    const count = row.cnt || 0;
+    const baseTotal = row.total || 0;
+    byRarity[row.rarity] = {
+      count,
+      baseTotal,
+      estimatedCoins: Math.round(baseTotal * multiplier)
+    };
+    totalCount += count;
+    totalBase += baseTotal;
+  }
+
+  return {
+    multiplier,
+    totalCount,
+    totalCoins: Math.round(totalBase * multiplier),
+    byRarity
   };
 }
 
@@ -60,11 +101,7 @@ export function sellFish({ db, repo, userId, scope = 'all', guildId = '', nowMs 
       return { ok: true, soldCount: 0, totalCoins: 0, multiplier: 1, newBalance: user.coins };
     }
 
-    const weatherState = getWeatherState(repo, nowMs, guildId);
-    const sunnyBonus = weatherState.weather.sellBonus || 0;
-    const goldenBonus = weatherState.isGoldenHour ? 0.25 : 0;
-    const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
-    const multiplier = Number((1 + sunnyBonus + goldenBonus + petBonuses.sellBonus).toFixed(2));
+    const multiplier = computeSellMultiplier(repo, userId, guildId, nowMs);
 
     const delRes = scope === 'all'
       ? db.prepare('DELETE FROM inventory_fish WHERE user_id = ? AND locked = 0 AND in_aquarium = 0').run(userId)

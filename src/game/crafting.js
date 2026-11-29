@@ -1,8 +1,9 @@
-import { ITEM_MAP } from '../data/items.js';
+import { CHESTS, ITEM_MAP } from '../data/items.js';
 import { RECIPE_MAP } from '../data/recipes.js';
 import { runInTransaction } from '../db/database.js';
 
 const MAX_BUFF_STACK_MS = 3 * 3600_000;
+export const MAX_OPEN_ALL_CHESTS = 200;
 
 const MATERIAL_WEIGHTS_BY_CHEST = {
   wood_chest: [
@@ -30,6 +31,21 @@ function pickWeighted(entries, rng) {
   return entries[0][0];
 }
 
+function rollChestReward(chest, rng, awardsMap) {
+  const coins = randInt(chest.minCoins, chest.maxCoins, rng);
+  const baitId = chest.baitPool[Math.floor(rng() * chest.baitPool.length)];
+  const baitQty = randInt(chest.baitMin, chest.baitMax, rng);
+  const matRolls = randInt(chest.matCount[0], chest.matCount[1], rng);
+
+  awardsMap.set(baitId, (awardsMap.get(baitId) || 0) + baitQty);
+  const matTable = MATERIAL_WEIGHTS_BY_CHEST[chest.id] || MATERIAL_WEIGHTS_BY_CHEST.wood_chest;
+  for (let i = 0; i < matRolls; i += 1) {
+    const matId = pickWeighted(matTable, rng);
+    awardsMap.set(matId, (awardsMap.get(matId) || 0) + 1);
+  }
+  return coins;
+}
+
 export function openChest({ db, repo, userId, chestId, rng = Math.random }) {
   const chest = ITEM_MAP[chestId];
   if (!chest || chest.type !== 'chest') {
@@ -43,17 +59,8 @@ export function openChest({ db, repo, userId, chestId, rng = Math.random }) {
       return { ok: false, reason: 'no_chest', chest };
     }
 
-    const coins = randInt(chest.minCoins, chest.maxCoins, rng);
-    const baitId = chest.baitPool[Math.floor(rng() * chest.baitPool.length)];
-    const baitQty = randInt(chest.baitMin, chest.baitMax, rng);
-    const matRolls = randInt(chest.matCount[0], chest.matCount[1], rng);
-
-    const awards = new Map([[baitId, baitQty]]);
-    const matTable = MATERIAL_WEIGHTS_BY_CHEST[chestId] || MATERIAL_WEIGHTS_BY_CHEST.wood_chest;
-    for (let i = 0; i < matRolls; i += 1) {
-      const matId = pickWeighted(matTable, rng);
-      awards.set(matId, (awards.get(matId) || 0) + 1);
-    }
+    const awards = new Map();
+    const coins = rollChestReward(chest, rng, awards);
 
     const itemsAwarded = [];
     for (const [itemId, quantity] of awards.entries()) {
@@ -73,6 +80,72 @@ export function openChest({ db, repo, userId, chestId, rng = Math.random }) {
       itemsAwarded,
       newBalance: updated.coins,
       remainingChests: remaining
+    };
+  });
+}
+
+/**
+ * Mở tất cả rương hiện có (giới hạn tối đa maxCount rương/lần bấm) trong 1 transaction nguyên tử.
+ */
+export function openAllChests({ db, repo, userId, rng = Math.random, maxCount = MAX_OPEN_ALL_CHESTS }) {
+  const cap = Math.max(1, Math.floor(maxCount || MAX_OPEN_ALL_CHESTS));
+  return runInTransaction(db, () => {
+    const user = repo.getOrCreateUser(userId);
+    let totalAvailable = 0;
+    const countsById = new Map();
+    for (const chest of CHESTS) {
+      const qty = repo.getItemQty(userId, chest.id);
+      countsById.set(chest.id, qty);
+      totalAvailable += qty;
+    }
+
+    if (totalAvailable === 0) {
+      return { ok: false, reason: 'no_chests' };
+    }
+
+    let remainingBudget = cap;
+    let totalOpened = 0;
+    let totalCoins = 0;
+    const openedByType = {};
+    const awards = new Map();
+
+    for (const chest of CHESTS) {
+      const owned = countsById.get(chest.id) || 0;
+      const toOpen = Math.min(owned, remainingBudget);
+      openedByType[chest.id] = toOpen;
+      if (toOpen <= 0) continue;
+
+      const left = repo.addItem(userId, chest.id, -toOpen);
+      if (left < 0) {
+        throw new Error('Số lượng rương thay đổi đồng thời.');
+      }
+
+      for (let i = 0; i < toOpen; i += 1) {
+        totalCoins += rollChestReward(chest, rng, awards);
+      }
+      totalOpened += toOpen;
+      remainingBudget -= toOpen;
+    }
+
+    const itemsAwarded = [];
+    for (const [itemId, quantity] of awards.entries()) {
+      repo.addItem(userId, itemId, quantity);
+      itemsAwarded.push({ itemId, item: ITEM_MAP[itemId], quantity });
+    }
+
+    const updated = repo.updateUser(userId, {
+      coins: user.coins + totalCoins,
+      total_earned: user.total_earned + totalCoins
+    });
+
+    return {
+      ok: true,
+      totalOpened,
+      remainingTotal: totalAvailable - totalOpened,
+      openedByType,
+      totalCoins,
+      itemsAwarded,
+      newBalance: updated.coins
     };
   });
 }
