@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MessageFlags } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories } from '../src/db/repositories.js';
 import { autoFillAquarium, addFishToAquarium, getCoinsPerHour } from '../src/game/aquarium.js';
@@ -7,6 +8,34 @@ import { openAllChests } from '../src/game/crafting.js';
 import { getSellEstimatesByTier } from '../src/game/economy.js';
 import { getDashboardHint, getProfileReminders } from '../src/game/hints.js';
 import { getVnDateString } from '../src/game/weather.js';
+import {
+  buildAquariumView,
+  buildBagView,
+  buildChestView,
+  buildDashboardView,
+  buildProfileHubView,
+  buildSellPromptView,
+  buildShopView,
+  buildTitleView
+} from '../src/interactions/views.js';
+import { extractOwnerId } from '../src/interactions/guards.js';
+import { inspectV2Components } from '../src/ui/v2.js';
+
+function assertValidV2Payload(payload) {
+  assert.ok(Boolean(payload.flags & MessageFlags.IsComponentsV2), 'missing MessageFlags.IsComponentsV2');
+  assert.equal(Boolean(payload.flags & MessageFlags.Ephemeral), false, 'unexpected Ephemeral flag');
+  const stats = inspectV2Components(payload.components);
+  assert.ok(stats.componentCount >= 1 && stats.componentCount <= 40, `componentCount=${stats.componentCount} out of 1..40`);
+  assert.ok(stats.textLength <= 4000, `textLength=${stats.textLength} > 4000`);
+  assert.deepEqual(stats.duplicateCustomIds, [], `duplicate customIds: ${stats.duplicateCustomIds.join(', ')}`);
+  for (const row of stats.actionRows) {
+    assert.ok(row.components.length >= 1 && row.components.length <= 5, 'ActionRow child count out of 1..5');
+    for (const c of row.components) {
+      if (c.options) assert.ok(c.options.length >= 1 && c.options.length <= 25, 'Select options out of 1..25');
+    }
+  }
+  return stats;
+}
 
 test('Task 1: repo bag filter/sort whitelist and getSellEstimatesByTier', () => {
   const db = initDatabase(':memory:');
@@ -182,5 +211,85 @@ test('Task 3: getDashboardHint priority order and read-only getProfileReminders'
 
   db.close();
 });
+
+test('Task 4: Components V2 UI builders emit valid payloads, new controls, and read-only safety', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const ctx = { db, repo };
+  const nowMs = Date.now();
+  const todayVn = getVnDateString(new Date(nowMs));
+
+  // Newbie /fish shows hint; veteran /fish hides it
+  const newbieDash = buildDashboardView(ctx, 'u_ui', 'Minh', 'g1');
+  const newbieStats = assertValidV2Payload(newbieDash);
+  assert.ok(newbieStats.textContents.join('\n').includes('Tân thủ'));
+
+  repo.updateUser('u_ui', { total_caught: 50, level: 12, coins: 100, last_daily_date: todayVn, equipped_rod: 'rod_carbon' });
+  const vetDash = buildDashboardView(ctx, 'u_ui', 'Minh', 'g1');
+  const vetStats = assertValidV2Payload(vetDash);
+  assert.equal(vetStats.textContents.join('\n').includes('Tân thủ'), false);
+
+  // /hoso interactive=true shows reminders & badge; interactive=false stays clean and does not insert quests
+  repo.updateUser('u_ui', { last_daily_date: '' });
+  repo.addItem('u_ui', 'wood_chest', 3);
+  const selfProfile = buildProfileHubView(ctx, 'u_ui', 'Minh', { interactive: true, guildId: 'g1' });
+  const selfStats = assertValidV2Payload(selfProfile);
+  assert.equal(selfProfile.components.length, 3);
+  assert.ok(selfStats.textContents.join('\n').includes('Chưa điểm danh'));
+  assert.ok(selfStats.textContents.join('\n').includes('3 rương'));
+
+  const otherProfile = buildProfileHubView(ctx, 'u_ui', 'Minh', { interactive: false, guildId: 'g1' });
+  const otherStats = assertValidV2Payload(otherProfile);
+  assert.equal(otherStats.textContents.join('\n').includes('Chưa điểm danh'), false);
+  assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM user_quests WHERE user_id = ?').get('u_ui').cnt, 0);
+
+  // Bag view with filter/sort/lock/sell controls
+  repo.addFish('u_ui', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 30, isGiant: false, locked: false });
+  repo.addFish('u_ui', { fishId: 'ca_ngu', rarity: 'rare', weight: 6.5, price: 420, isGiant: true, locked: false });
+  const bagView = buildBagView(ctx, 'u_ui', 'Minh', 1, 'unl', 'pd');
+  const bagStats = assertValidV2Payload(bagView);
+  for (const cid of ['bag:prev:unl:pd:1:u_ui', 'bag:next:unl:pd:1:u_ui', 'fish:sellmenu:u_ui', 'bag:filter:pd:u_ui', 'bag:sort:unl:u_ui', 'bag:lock:unl:pd:1:u_ui']) {
+    assert.ok(bagStats.customIds.includes(cid), `missing bag customId ${cid}`);
+    assert.ok(cid.length < 55);
+    assert.equal(extractOwnerId(cid), 'u_ui');
+  }
+
+  // Sell prompt has tier breakdown + sell:tier select
+  const sellView = buildSellPromptView(ctx, 'u_ui', 'g1');
+  const sellStats = assertValidV2Payload(sellView);
+  assert.ok(sellStats.customIds.includes('sell:tier:u_ui'));
+  assert.ok(sellStats.textContents.join('\n').includes('Hiếm'));
+
+  // Aquarium view has aq:autofill
+  const aqView = buildAquariumView(ctx, 'u_ui', 'Minh', 'g1');
+  const aqStats = assertValidV2Payload(aqView);
+  assert.ok(aqStats.customIds.includes('aq:autofill:u_ui'));
+
+  // Chest view has chest:openall
+  const chestView = buildChestView(ctx, 'u_ui', 'Minh');
+  const chestStats = assertValidV2Payload(chestView);
+  assert.ok(chestStats.customIds.includes('chest:openall:u_ui'));
+
+  // Shop bait has x50 and <= 25 options; rod shows affordability
+  repo.updateUser('u_ui', { coins: 1000 });
+  const baitShop = buildShopView(ctx, 'u_ui', 'Minh', 'bait');
+  const baitStats = assertValidV2Payload(baitShop);
+  const baitSelect = baitStats.actionRows[1].components[0];
+  assert.ok(baitSelect.options.some((o) => o.value.endsWith(':50')));
+
+  const rodShop = buildShopView(ctx, 'u_ui', 'Minh', 'rod');
+  const rodStats = assertValidV2Payload(rodShop);
+  assert.ok(rodStats.textContents.join('\n').includes('Đủ xu'));
+
+  // Title view lists all 17 titles + requirementText
+  const titleView = buildTitleView(ctx, 'u_ui');
+  const titleStats = assertValidV2Payload(titleView);
+  const titleText = titleStats.textContents.join('\n');
+  assert.ok(titleText.includes('Tân Thủ Ao Làng'));
+  assert.ok(titleText.includes('Đấu Sĩ Đại Dương'));
+
+  db.close();
+});
+
 
 

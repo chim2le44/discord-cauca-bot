@@ -2,7 +2,9 @@ import { FISH_MAP, RARITIES } from '../data/fish.js';
 import { BAITS, CHESTS, HOOKS, ITEM_MAP, LINES, MATERIALS, RODS } from '../data/items.js';
 import { PET_ITEM_MAP } from '../data/petItems.js';
 import { RECIPES } from '../data/recipes.js';
+import { TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
+import { BAG_FILTERS, BAG_SORTS } from '../db/repositories.js';
 import { getCoinsPerHour } from '../game/aquarium.js';
 import { AFK_MAX_DURATION_MS } from '../game/afk.js';
 import { getAquariumUpgradeCost, getBagUpgradeCost, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY } from '../game/economy.js';
@@ -143,7 +145,7 @@ export function getCatchGifName(outcome) {
   return ASSET_NAMES.CATCH_GIF;
 }
 
-export function buildFishDashboardView({ username, user, userId = user?.user_id, bagCount, baitQty, weatherState, xpNeeded, activeBuffs = [] }) {
+export function buildFishDashboardView({ username, user, userId = user?.user_id, bagCount, baitQty, weatherState, xpNeeded, activeBuffs = [], hint = null }) {
   const zone = ZONE_MAP[user.current_zone];
   const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
   const bait = ITEM_MAP[user.equipped_bait] || ITEM_MAP.bait_basic;
@@ -160,8 +162,8 @@ export function buildFishDashboardView({ username, user, userId = user?.user_id,
       .join(' · ');
     subLines.push(`🧪 Buff: ${buffText}`);
   }
-  if (user.total_caught === 0) {
-    subLines.push('👋 Tân thủ: tặng sẵn 200 xu & 5 🐛 Giun Đất — bấm Quăng cần để bắt đầu!');
+  if (hint) {
+    subLines.push(hint);
   }
 
   const bar = renderProgressBar(user.xp, xpNeeded, 10);
@@ -263,9 +265,26 @@ export function buildMinigameView({ username, userId, session, fish }) {
   });
 }
 
-export function buildBagViewPayload({ username, userId, user, fishList, totalBagCount, page, totalPages }) {
-  const body = fishList.length === 0
+export function buildBagViewPayload({
+  username,
+  userId,
+  user,
+  fishList,
+  totalBagCount,
+  filteredCount = totalBagCount,
+  page,
+  totalPages,
+  filter = 'all',
+  sort = 'new'
+}) {
+  const filterMeta = BAG_FILTERS[filter] || BAG_FILTERS.all;
+  const sortMeta = BAG_SORTS[sort] || BAG_SORTS.new;
+  const emptyText = filterMeta.code === 'all'
     ? '*Giỏ cá đang trống. Hãy ra bến câu ngay!*'
+    : `*Không có con cá nào khớp bộ lọc **${filterMeta.label}**.*`;
+
+  const body = fishList.length === 0
+    ? emptyText
     : fishList.map((row) => {
         const fish = FISH_MAP[row.fish_id];
         const r = RARITIES[row.rarity];
@@ -273,39 +292,45 @@ export function buildBagViewPayload({ username, userId, user, fishList, totalBag
         return `\`#${row.id}\` ${r.emoji} **${fish?.name || row.fish_id}**${tags} — **${row.weight}kg** · \`${formatCoins(row.price)} xu\``;
       }).join('\n');
 
+  const countText = filterMeta.code === 'all'
+    ? `🎒 ${totalBagCount}/${user.bag_capacity}`
+    : `Hiển thị ${filteredCount} (Tổng ${totalBagCount}/${user.bag_capacity})`;
+
   return v2Payload({
     components: [
       card(THEME.ocean, [
         text(`## 🎒 Giỏ Cá · ${username}`),
         sep(),
         text(body),
-        subtext(`Trang ${page}/${totalPages} · 🎒 ${totalBagCount}/${user.bag_capacity} · Chọn cá bên dưới để Khóa / Mở khóa`),
+        subtext(`Trang ${page}/${totalPages} · ${countText} · ${filterMeta.label} · ${sortMeta.label}`),
         sep(),
-        ...buildBagComponents(userId, page, totalPages, fishList)
+        ...buildBagComponents(userId, page, totalPages, fishList, { filter: filterMeta.code, sort: sortMeta.code })
       ])
     ]
   });
 }
 
 export function buildShopViewPayload({ username, userId = user?.user_id, user, category = 'rod', ownedSet = new Set() }) {
-  const gearTag = (id) => {
-    if (user[`equipped_${category}`] === id) return ' · ⭐ **Đang dùng**';
-    if (ownedSet.has(id)) return ' · ✅ *Đã sở hữu*';
+  const gearTag = (item) => {
+    if (user[`equipped_${category}`] === item.id) return ' · ⭐ **Đang dùng**';
+    if (ownedSet.has(item.id)) return ' · ✅ *Đã sở hữu*';
+    if (user.coins >= item.price) return ' · ✅ **Đủ xu**';
     return '';
   };
 
   let listText = '';
-  if (category === 'rod') {
-    listText = RODS.filter((r) => r.price > 0)
-      .map((r) => `${r.emoji} **${r.name}** — \`${formatCoins(r.price)} xu\`${gearTag(r.id)}\n-# ${r.description}`)
-      .join('\n');
-  } else if (category === 'line') {
-    listText = LINES.filter((l) => l.price > 0)
-      .map((l) => `${l.emoji} **${l.name}** — \`${formatCoins(l.price)} xu\`${gearTag(l.id)}\n-# ${l.description}`)
-      .join('\n');
-  } else if (category === 'hook') {
-    listText = HOOKS.filter((h) => h.price > 0)
-      .map((h) => `${h.emoji} **${h.name}** — \`${formatCoins(h.price)} xu\`${gearTag(h.id)}\n-# ${h.description}`)
+  let nextSuggestion = '';
+  if (category === 'rod' || category === 'line' || category === 'hook') {
+    const catalog = category === 'rod' ? RODS : category === 'line' ? LINES : HOOKS;
+    const equippedItem = catalog.find((i) => i.id === user[`equipped_${category}`]) || catalog[0];
+    const nextUp = catalog.find(
+      (i) => i.tier > equippedItem.tier && i.price > 0 && !ownedSet.has(i.id) && user.coins >= i.price
+    );
+    if (nextUp) {
+      nextSuggestion = `\n💡 **Gợi ý:** Đủ xu nâng cấp lên ${nextUp.emoji} **${nextUp.name}**!`;
+    }
+    listText = catalog.filter((item) => item.price > 0)
+      .map((item) => `${item.emoji} **${item.name}** — \`${formatCoins(item.price)} xu\`${gearTag(item)}\n-# ${item.description}`)
       .join('\n');
   } else if (category === 'bait') {
     listText = BAITS.filter((b) => b.price > 0)
@@ -314,17 +339,17 @@ export function buildShopViewPayload({ username, userId = user?.user_id, user, c
   } else {
     const bagText = user.bag_capacity >= MAX_BAG_CAPACITY
       ? `🎒 **Giỏ cá** — Đã đạt tối đa (\`${MAX_BAG_CAPACITY} ô\`)`
-      : `🎒 **Nâng cấp Giỏ cá (+50 → ${user.bag_capacity + 50} ô)** — \`${formatCoins(getBagUpgradeCost(user.bag_capacity))} xu\`\n-# Mở rộng sức chứa tối đa lên ${MAX_BAG_CAPACITY} ô.`;
+      : `🎒 **Nâng cấp Giỏ cá (+50 → ${user.bag_capacity + 50} ô)** — \`${formatCoins(getBagUpgradeCost(user.bag_capacity))} xu\`${user.coins >= getBagUpgradeCost(user.bag_capacity) ? ' · ✅ **Đủ xu**' : ''}\n-# Mở rộng sức chứa tối đa lên ${MAX_BAG_CAPACITY} ô.`;
     const aqText = user.aquarium_capacity >= MAX_AQUARIUM_CAPACITY
       ? `🐠 **Bể cá** — Đã đạt tối đa (\`${MAX_AQUARIUM_CAPACITY} ô\`)`
-      : `🐠 **Nâng cấp Bể cá (+1 → ${user.aquarium_capacity + 1} ô)** — \`${formatCoins(getAquariumUpgradeCost(user.aquarium_capacity))} xu\`\n-# Thêm chỗ nuôi cá sinh xu thụ động (tối đa ${MAX_AQUARIUM_CAPACITY} ô).`;
+      : `🐠 **Nâng cấp Bể cá (+1 → ${user.aquarium_capacity + 1} ô)** — \`${formatCoins(getAquariumUpgradeCost(user.aquarium_capacity))} xu\`${user.coins >= getAquariumUpgradeCost(user.aquarium_capacity) ? ' · ✅ **Đủ xu**' : ''}\n-# Thêm chỗ nuôi cá sinh xu thụ động (tối đa ${MAX_AQUARIUM_CAPACITY} ô).`;
     listText = `${bagText}\n\n${aqText}`;
   }
 
   const catLabel = SHOP_CATEGORY_LABELS[category] || 'Cần Câu';
   const c = card(THEME.gold, [
     text(`## 🏪 Cửa Hàng · ${catLabel}`),
-    text(`💰 Số dư hiện tại: **${formatCoins(user.coins)} xu**`),
+    text(`💰 Số dư hiện tại: **${formatCoins(user.coins)} xu**${nextSuggestion}`),
     sep(),
     text(listText),
     subtext(`${username} · Chọn danh mục hoặc món muốn mua bên dưới`),
@@ -336,7 +361,7 @@ export function buildShopViewPayload({ username, userId = user?.user_id, user, c
 
 export function buildAquariumViewPayload({ username, userId = user?.user_id, summary, user, bagFish = [] }) {
   const list = summary.fishList.length === 0
-    ? '*Bể cá chưa có cá nào. Chọn cá giá cao bên dưới để thả vào!*'
+    ? '*Bể cá chưa có cá nào. Bấm **Lấp ô trống** hoặc chọn cá bên dưới để thả vào!*'
     : summary.fishList.map((row) => {
         const fish = FISH_MAP[row.fish_id];
         const r = RARITIES[row.rarity];
@@ -350,22 +375,25 @@ export function buildAquariumViewPayload({ username, userId = user?.user_id, sum
     text(list),
     subtext(`${username} · Tích lũy tối đa 24 giờ khi không vào game`),
     sep(),
-    ...buildAquariumComponents(userId, summary.fishList, bagFish)
+    ...buildAquariumComponents(userId, summary.fishList, bagFish, user)
   ]);
   return v2Payload({ components: [c] });
 }
 
 export function buildChestViewPayload({ username, userId, counts }) {
   const chestSections = [];
+  let totalChests = 0;
   CHESTS.forEach((c, idx) => {
+    const qty = counts[c.id] || 0;
+    totalChests += qty;
     if (idx > 0) chestSections.push(sep());
     chestSections.push(
       sectionBtn(
         [
-          `${c.emoji} **${c.name}** — \`${counts[c.id] || 0} rương\``,
+          `${c.emoji} **${c.name}** — \`${qty} rương\``,
           `-# ${formatCoins(c.minCoins)}–${formatCoins(c.maxCoins)} xu + Mồi + Nguyên liệu`
         ],
-        buildChestOpenButton(c, counts[c.id] || 0, userId)
+        buildChestOpenButton(c, qty, userId)
       )
     );
   });
@@ -374,9 +402,9 @@ export function buildChestViewPayload({ username, userId, counts }) {
     text(`## 📦 Kho Rương · ${username}`),
     sep(),
     ...chestSections,
-    subtext(`${username} · Vớt rương khi câu cá hoặc đánh Boss Server`),
+    subtext(`${username} · Tổng cộng ${totalChests} rương · Vớt rương khi câu cá hoặc đánh Boss`),
     sep(),
-    ...buildChestNavComponents(userId)
+    ...buildChestNavComponents(userId, totalChests)
   ]);
   return v2Payload({ components: [c] });
 }
@@ -440,7 +468,8 @@ export function buildProfileViewPayload({
   title,
   weatherState = null,
   xpNeeded = null,
-  interactive = true
+  interactive = true,
+  reminders = null
 }) {
   const zone = ZONE_MAP[user.current_zone];
   const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
@@ -459,7 +488,9 @@ export function buildProfileViewPayload({
     ? `Cấp **${user.level}** \`${renderProgressBar(user.xp, xpNeeded, 10)}\` ${user.xp}/${xpNeeded} XP`
     : `Cấp **${user.level}** (${user.xp} XP)`;
 
-  const hubRows = interactive ? buildProfileHubComponents(userId) : [];
+  const hubRows = interactive
+    ? buildProfileHubComponents(userId, { pendingQuests: reminders?.pendingQuestOrDailyCount || 0 })
+    : [];
   const card1Items = [
     sectionThumb(headerLines, getAssetUrl(ASSET_NAMES.IDLE_PNG), `Hồ sơ ${username}`),
     sep(),
@@ -470,6 +501,9 @@ export function buildProfileViewPayload({
     ].join('\n')),
     subtext(`🐟 Đã câu: ${formatCoins(user.total_caught)} con`)
   ];
+  if (interactive && reminders?.items?.length > 0) {
+    card1Items.push(subtext(`🔔 ${reminders.items.slice(0, 4).join(' · ')}`));
+  }
   if (interactive) {
     card1Items.push(sep(), hubRows[0]);
   }
@@ -604,13 +638,18 @@ export function buildEquipViewPayload({ userId, ownedMap, user, rod, line, hook,
 export function buildTitleViewPayload({ userId, owned, ownedCount, totalCount, currentTitle, activeTitle }) {
   const bar = renderProgressBar(ownedCount, totalCount, 12);
   const activeText = currentTitle ? `${currentTitle.emoji} **${currentTitle.name}**` : '*Chưa gắn danh hiệu*';
-  const desc = ownedCount === 0
-    ? `Danh hiệu đang gắn: ${activeText}\nTiến độ: \`${bar}\` **0/${totalCount}** danh hiệu\n\n*Bạn chưa mở khóa danh hiệu nào. Hãy đi câu để mở khóa nhé!*`
-    : `Danh hiệu đang gắn: ${activeText}\nTiến độ: \`${bar}\` **${ownedCount}/${totalCount}** danh hiệu`;
+  const ownedSet = new Set(owned);
+  const titleLines = TITLES.map((t) => {
+    const icon = activeTitle === t.id ? '⭐' : ownedSet.has(t.id) ? '✅' : '🔒';
+    const namePart = ownedSet.has(t.id) ? `**${t.name}**` : t.name;
+    return `${icon} ${t.emoji} ${namePart} — *${t.requirementText}*`;
+  }).join('\n');
 
   const c = card(THEME.craft, [
     text('## 🏅 Danh Hiệu'),
-    text(desc),
+    text(`Danh hiệu đang gắn: ${activeText}\nTiến độ: \`${bar}\` **${ownedCount}/${totalCount}** danh hiệu`),
+    sep(),
+    text(titleLines),
     subtext('Danh hiệu sẽ hiển thị nổi bật trên Hồ Sơ Cần Thủ của bạn'),
     sep(),
     ...buildTitleComponents(userId, owned, activeTitle)
@@ -618,10 +657,21 @@ export function buildTitleViewPayload({ userId, owned, ownedCount, totalCount, c
   return v2Payload({ components: [c] });
 }
 
-export function buildSellPromptPayload({ user, userId, estimate = null }) {
-  const estimateLine = estimate
+export function buildSellPromptPayload({ user, userId, estimate = null, tierEstimates = null }) {
+  let estimateLine = estimate
     ? `📦 Cá hợp lệ: **${estimate.count} con** · 💰 Ước tính bán hết: **${formatCoins(estimate.estimatedCoins)} xu** *(hệ số x${estimate.multiplier})*`
     : 'Chọn cách bán bên dưới hoặc gõ `.ban all`';
+
+  if (tierEstimates) {
+    const tierSummary = ['common', 'uncommon', 'rare', 'epic']
+      .map((k) => {
+        const r = RARITIES[k];
+        const info = tierEstimates.byRarity[k] || { count: 0, estimatedCoins: 0 };
+        return `${r.emoji} ${r.name}: **${info.count}** (~${formatCoins(info.estimatedCoins)} xu)`;
+      })
+      .join(' · ');
+    estimateLine = `📦 Tổng cá hợp lệ: **${tierEstimates.totalCount} con** → **~${formatCoins(tierEstimates.totalCoins)} xu** *(hệ số x${tierEstimates.multiplier})*\n${tierSummary}`;
+  }
 
   return v2Payload({
     components: [
@@ -630,9 +680,9 @@ export function buildSellPromptPayload({ user, userId, estimate = null }) {
         subtext('Cá đã 🔒 Khóa hoặc đang trong 🐠 Bể cá luôn được giữ lại an toàn.'),
         sep(),
         text(estimateLine),
-        subtext(`Số dư hiện tại: ${formatCoins(user.coins)} xu · Chọn cách bán bên dưới hoặc gõ .ban all`),
+        subtext(`Số dư hiện tại: ${formatCoins(user.coins)} xu · Chọn nút hoặc bậc bên dưới, hoặc gõ .ban all`),
         sep(),
-        ...buildSellConfirmComponents(userId)
+        ...buildSellConfirmComponents(userId, tierEstimates)
       ])
     ]
   });

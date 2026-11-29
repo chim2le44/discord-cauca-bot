@@ -5,8 +5,9 @@ import { TITLE_MAP, TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
 import { getAfkSummary } from '../game/afk.js';
 import { getAquariumSummary } from '../game/aquarium.js';
-import { getSellEstimate } from '../game/economy.js';
+import { getSellEstimate, getSellEstimatesByTier } from '../game/economy.js';
 import { castRod, finalizeCatch, releaseCastingLock, xpToNextLevel } from '../game/fishing.js';
+import { getDashboardHint, getProfileReminders } from '../game/hints.js';
 import { getLeaderboard } from '../game/leaderboard.js';
 import { advanceQuests, getOrGenerateDailyQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
@@ -63,6 +64,7 @@ export function buildDashboardView(ctx, userId, username, guildId = '') {
   const baitQty = ctx.repo.getItemQty(userId, user.equipped_bait);
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
   const activeBuffs = ctx.repo.getActiveBuffs(userId, nowMs);
+  const hint = getDashboardHint({ db: ctx.db, repo: ctx.repo, userId, user, bagCount, nowMs });
 
   return buildFishDashboardView({
     username,
@@ -72,7 +74,8 @@ export function buildDashboardView(ctx, userId, username, guildId = '') {
     baitQty,
     weatherState,
     xpNeeded: xpToNextLevel(user.level),
-    activeBuffs
+    activeBuffs,
+    hint
   });
 }
 
@@ -88,6 +91,9 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
   const aquariumSummary = getAquariumSummary(ctx.repo, userId, nowMs, guildId);
   const title = user.active_title ? TITLE_MAP[user.active_title] : null;
   const weatherState = getWeatherState(ctx.repo, nowMs, guildId);
+  const reminders = interactive
+    ? getProfileReminders({ db: ctx.db, repo: ctx.repo, userId, user, aquariumSummary, nowMs })
+    : null;
 
   return buildProfileViewPayload({
     username,
@@ -99,18 +105,20 @@ export function buildProfileHubView(ctx, userId, username, { interactive = true,
     title,
     weatherState,
     xpNeeded: xpToNextLevel(user.level),
-    interactive
+    interactive,
+    reminders
   });
 }
 
-export function buildBagView(ctx, userId, username, page = 1) {
+export function buildBagView(ctx, userId, username, page = 1, filter = 'all', sort = 'new') {
   const user = ctx.repo.getOrCreateUser(userId);
   const totalBagCount = ctx.repo.countBagFish(userId, 0);
+  const filteredCount = ctx.repo.countBagFish(userId, 0, filter);
   const pageSize = 10;
-  const totalPages = Math.max(1, Math.ceil(totalBagCount / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filteredCount / pageSize));
   const safePage = Math.min(totalPages, Math.max(1, Math.floor(Number(page) || 1)));
-  const fishList = ctx.repo.listBagFish(userId, { limit: pageSize, offset: (safePage - 1) * pageSize, inAquarium: 0 });
-  return buildBagViewPayload({ username, userId, user, fishList, totalBagCount, page: safePage, totalPages });
+  const fishList = ctx.repo.listBagFish(userId, { limit: pageSize, offset: (safePage - 1) * pageSize, inAquarium: 0, filter, sort });
+  return buildBagViewPayload({ username, userId, user, fishList, totalBagCount, filteredCount, page: safePage, totalPages, filter, sort });
 }
 
 export function buildShopView(ctx, userId, username, category = 'rod') {
@@ -199,7 +207,8 @@ export function buildTitleView(ctx, userId) {
 export function buildSellPromptView(ctx, userId, guildId = '') {
   const user = ctx.repo.getOrCreateUser(userId);
   const estimate = getSellEstimate({ db: ctx.db, repo: ctx.repo, userId, guildId });
-  return buildSellPromptPayload({ user, userId, estimate });
+  const tierEstimates = getSellEstimatesByTier({ db: ctx.db, repo: ctx.repo, userId, guildId });
+  return buildSellPromptPayload({ user, userId, estimate, tierEstimates });
 }
 
 export function buildHelpView({ isAdmin = false } = {}) {
