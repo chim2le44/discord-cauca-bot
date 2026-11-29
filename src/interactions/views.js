@@ -41,14 +41,6 @@ import {
  * Chuẩn hóa payload khi cập nhật in-place để xóa sạch tệp đính kèm cũ nếu chuyển màn hình.
  */
 export function toUpdatePayload(view) {
-  if (view?.embeds?.length) {
-    return {
-      content: '',
-      ...view,
-      files: view.files || [],
-      attachments: []
-    };
-  }
   return toV2UpdatePayload(view);
 }
 

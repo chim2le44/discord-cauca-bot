@@ -4,31 +4,18 @@ import { advanceQuests } from '../game/quests.js';
 import { evaluateAndUnlockTitles } from '../game/titles.js';
 import { getWeatherState } from '../game/weather.js';
 import { getActivePetBonuses } from '../game/pet.js';
-import { ASSET_NAMES, getAssetFiles, getHuntResultGifName, getPetAssetName } from '../ui/assets.js';
 import {
-  buildArenaBattleEmbed,
-  buildArenaInviteEmbed,
-  buildArenaPveSelectEmbed,
-  buildHuntPrepEmbed,
-  buildHuntResultEmbed,
-  buildHuntSessionEmbed,
-  buildPetCraftEmbed,
-  buildPetFeedEmbed,
-  buildPetHubEmbed,
-  buildPetTeamEmbed
+  buildArenaBattleView,
+  buildArenaInviteView,
+  buildArenaPveSelectView,
+  buildHuntPrepViewPayload,
+  buildHuntResultView,
+  buildHuntSessionView,
+  buildPetCraftViewPayload,
+  buildPetFeedViewPayload,
+  buildPetHubViewPayload,
+  buildPetTeamViewPayload
 } from '../ui/petEmbeds.js';
-import {
-  buildArenaBattleComponents,
-  buildArenaInviteComponents,
-  buildArenaPveSelectComponents,
-  buildHuntPrepComponents,
-  buildHuntResultComponents,
-  buildHuntSessionComponents,
-  buildPetCraftComponents,
-  buildPetFeedComponents,
-  buildPetHubComponents,
-  buildPetTeamComponents
-} from '../ui/petComponents.js';
 import { toUpdatePayload } from './views.js';
 
 export function buildPetHubView(ctx, userId, username, guildId = '') {
@@ -39,12 +26,7 @@ export function buildPetHubView(ctx, userId, username, guildId = '') {
   const weatherId = getWeatherState(ctx.repo, nowMs, guildId).weather.id;
   const bonuses = getActivePetBonuses(ctx.repo, userId, weatherId);
   const petCount = ctx.repo.countUserPets(userId);
-  const assetName = activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG;
-  return {
-    embeds: [buildPetHubEmbed({ username, user, activePet, stats, bonuses, petCount, nowMs })],
-    components: buildPetHubComponents(userId, Boolean(activePet)),
-    files: getAssetFiles(assetName)
-  };
+  return buildPetHubViewPayload({ username, userId, user, activePet, stats, bonuses, petCount, nowMs });
 }
 
 export function buildPetTeamView(ctx, userId, username, selectedPetId = 0) {
@@ -56,11 +38,7 @@ export function buildPetTeamView(ctx, userId, username, selectedPetId = 0) {
     || pets[0]
     || null;
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
-  return {
-    embeds: [buildPetTeamEmbed({ username, pets, selectedPet, user, nowMs })],
-    components: buildPetTeamComponents(userId, pets, selectedPet, user, itemMap),
-    files: selectedPet ? getAssetFiles(getPetAssetName(selectedPet.species_id)) : []
-  };
+  return buildPetTeamViewPayload({ username, userId, pets, selectedPet, user, itemMap, nowMs });
 }
 
 export function buildPetFeedView(ctx, userId, username, petId = 0) {
@@ -71,20 +49,13 @@ export function buildPetFeedView(ctx, userId, username, petId = 0) {
   if (!pet) return buildPetTeamView(ctx, userId, username, 0);
   const fishList = ctx.repo.listUnlockedSellableFish(userId, 25);
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
-  return {
-    embeds: [buildPetFeedEmbed({ username, pet, fishList, itemMap, nowMs })],
-    components: buildPetFeedComponents(userId, pet, fishList, itemMap),
-    files: getAssetFiles(getPetAssetName(pet.species_id))
-  };
+  return buildPetFeedViewPayload({ username, userId, pet, fishList, itemMap, nowMs });
 }
 
 export function buildPetCraftView(ctx, userId, username, category = 'trap') {
   const user = ctx.repo.getOrCreateUser(userId);
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
-  return {
-    embeds: [buildPetCraftEmbed({ username, user, itemMap, category })],
-    components: buildPetCraftComponents(userId, category)
-  };
+  return buildPetCraftViewPayload({ username, userId, user, itemMap, category });
 }
 
 export function buildHuntPrepView(ctx, userId, username, { zoneId = null, trapId = 'trap_rope', guildId = '' } = {}) {
@@ -104,11 +75,18 @@ export function buildHuntPrepView(ctx, userId, username, { zoneId = null, trapId
     return true;
   }).slice(0, 25);
   const itemMap = new Map(ctx.repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
-  return {
-    embeds: [buildHuntPrepEmbed({ username, user, zone, weather, stats, fishList, itemMap, selectedTrapId: trapId })],
-    components: buildHuntPrepComponents(userId, unlocked, targetZoneId, fishList, itemMap, trapId),
-    files: getAssetFiles(ASSET_NAMES.HUNT_PREP_GIF)
-  };
+  return buildHuntPrepViewPayload({
+    username,
+    userId,
+    user,
+    zone,
+    unlockedZones: unlocked,
+    weather,
+    stats,
+    fishList,
+    itemMap,
+    selectedTrapId: trapId
+  });
 }
 
 export function buildArenaPveView(ctx, userId, username) {
@@ -116,11 +94,7 @@ export function buildArenaPveView(ctx, userId, username) {
   const user = ctx.repo.getOrCreateUser(userId, nowMs);
   const activePet = user.active_pet_id ? ctx.repo.getPetById(userId, user.active_pet_id) : null;
   const stats = ctx.repo.getOrCreateArenaStats(userId, new Date(nowMs));
-  return {
-    embeds: [buildArenaPveSelectEmbed({ username, activePet, stats })],
-    components: buildArenaPveSelectComponents(userId),
-    files: getAssetFiles(activePet ? getPetAssetName(activePet.species_id) : ASSET_NAMES.IDLE_PNG)
-  };
+  return buildArenaPveSelectView({ username, userId, activePet, stats });
 }
 
 function mapHuntError(res) {
@@ -164,11 +138,7 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
       evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
       if (typeof session.editRef === 'function') {
         await session.editRef(
-          toUpdatePayload({
-            embeds: [buildHuntResultEmbed({ username, result })],
-            components: buildHuntResultComponents(userId),
-            files: [...getAssetFiles(getPetAssetName(result.species.id)), ...getAssetFiles(getHuntResultGifName(result))]
-          })
+          toUpdatePayload(buildHuntResultView({ username, userId, result }))
         ).catch(() => {});
       }
     }
@@ -181,11 +151,7 @@ export async function executeHuntStartFlow(ctx, { userId, username, zoneId = nul
   let sentMsg;
   try {
     sentMsg = await sendFn(
-      toUpdatePayload({
-        embeds: [buildHuntSessionEmbed({ username, session: res.session })],
-        components: buildHuntSessionComponents(userId),
-        files: [...getAssetFiles(getPetAssetName(res.session.species.id)), ...getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)]
-      })
+      toUpdatePayload(buildHuntSessionView({ username, userId, session: res.session }))
     );
   } catch (err) {
     ctx.huntManager.cancelHuntSession(userId);
@@ -214,12 +180,9 @@ export async function executePvpChallengeFlow(ctx, { challengerId, challengerNam
     isBusyFn: ctx.isUserBusy,
     onExpire: async (invite) => {
       if (typeof invite.messageRef?.edit === 'function') {
-        await invite.messageRef.edit({
-          content: '⏱️ Lời mời thách đấu đã hết hạn.',
-          embeds: [buildArenaInviteEmbed(invite)],
-          components: buildArenaInviteComponents(invite.id, true),
-          files: getAssetFiles(getPetAssetName(invite.challengerStats.species.id))
-        }).catch(() => {});
+        await invite.messageRef.edit(
+          toUpdatePayload(buildArenaInviteView(invite, { disabled: true, statusNotice: '⏱️ Lời mời thách đấu đã hết hạn.' }))
+        ).catch(() => {});
       }
     }
   });
@@ -230,12 +193,7 @@ export async function executePvpChallengeFlow(ctx, { challengerId, challengerNam
 
   let sentMsg;
   try {
-    sentMsg = await sendFn({
-      content: `<@${opponentUser.id}>`,
-      embeds: [buildArenaInviteEmbed(res.invite)],
-      components: buildArenaInviteComponents(res.invite.id, false),
-      files: getAssetFiles(getPetAssetName(res.invite.challengerStats.species.id))
-    });
+    sentMsg = await sendFn(buildArenaInviteView(res.invite));
   } catch (err) {
     ctx.arenaManager.cancelInvite(res.invite.id);
     throw err;
@@ -260,24 +218,15 @@ export function createArenaTimeoutHandler(ctx) {
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
       if (typeof m.messageRef?.edit === 'function') {
-        const winSpecies = (res.settlement.winnerId === m.p1.userId ? m.p1 : m.p2).species;
         await m.messageRef.edit(
-          toUpdatePayload({
-            embeds: [buildArenaBattleEmbed({ match: m, settlement: res.settlement })],
-            components: buildArenaBattleComponents(m),
-            files: getAssetFiles(getPetAssetName(winSpecies.id))
-          })
+          toUpdatePayload(buildArenaBattleView({ match: m, settlement: res.settlement }))
         ).catch(() => {});
       }
       return;
     }
     if (res.status === 'round_resolved' && typeof m.messageRef?.edit === 'function') {
       await m.messageRef.edit(
-        toUpdatePayload({
-          embeds: [buildArenaBattleEmbed({ match: m })],
-          components: buildArenaBattleComponents(m),
-          files: getAssetFiles(getPetAssetName(m.p2.species.id))
-        })
+        toUpdatePayload(buildArenaBattleView({ match: m }))
       ).catch(() => {});
     }
   };
@@ -301,11 +250,7 @@ export async function executePveStartFlow(ctx, { userId, username, tier, channel
   let sentMsg;
   try {
     sentMsg = await sendFn(
-      toUpdatePayload({
-        embeds: [buildArenaBattleEmbed({ match: res.match })],
-        components: buildArenaBattleComponents(res.match),
-        files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
-      })
+      toUpdatePayload(buildArenaBattleView({ match: res.match }))
     );
   } catch (err) {
     ctx.arenaManager.cancelMatch(res.match.id);

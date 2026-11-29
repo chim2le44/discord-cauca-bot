@@ -6,7 +6,7 @@ import { PET_FOODS, PET_GEAR, PET_ITEM_MAP, PET_RECIPES, PET_SHOP_ITEMS, PET_TRA
 import { ZONES } from '../data/zones.js';
 import { ARENA_ACTIONS, PVE_TIERS } from '../game/arena.js';
 import { HUNT_MOVES } from '../game/hunt.js';
-import { formatCoins } from './embeds.js';
+import { formatCoins } from './theme.js';
 
 function getItemMeta(id) {
   return ITEM_MAP[id] || PET_ITEM_MAP[id] || { name: id, emoji: '📦' };

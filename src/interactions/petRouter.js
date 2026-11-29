@@ -17,10 +17,8 @@ import {
   upgradePetCapacity,
   usePetFoodItem
 } from '../game/pet.js';
-import { formatCoins } from '../ui/embeds.js';
-import { ASSET_NAMES, getAssetFiles, getHuntResultGifName, getPetAssetName } from '../ui/assets.js';
-import { buildArenaBattleEmbed, buildArenaInviteEmbed, buildHuntResultEmbed, buildHuntSessionEmbed } from '../ui/petEmbeds.js';
-import { buildArenaBattleComponents, buildArenaInviteComponents, buildHuntResultComponents, buildHuntSessionComponents } from '../ui/petComponents.js';
+import { formatCoins } from '../ui/theme.js';
+import { buildArenaBattleView, buildArenaInviteView, buildHuntResultView, buildHuntSessionView } from '../ui/petEmbeds.js';
 import { toUpdatePayload } from './views.js';
 import {
   buildArenaPveView,
@@ -91,7 +89,6 @@ async function handlePet({ ctx, interaction, action, parts, userId, username, gu
     }
     return interaction.reply({
       content: res.ok ? `✏️ Đã đổi tên Pet #${petId} thành **${res.nickname}**!` : '⚠️ Tên không hợp lệ.',
-      ...toUpdatePayload(view),
       flags: MessageFlags.Ephemeral
     });
   }
@@ -274,19 +271,11 @@ async function handleHunt({ ctx, interaction, action, parts, userId, username, g
       return interaction.reply({ content: '⏱️ Chuyến đi săn này đã kết thúc rồi.', flags: MessageFlags.Ephemeral });
     }
     if (res.status === 'continue') {
-      return updatePetInPlace(interaction, {
-        embeds: [buildHuntSessionEmbed({ username, session: res.session })],
-        components: buildHuntSessionComponents(userId),
-        files: [...getAssetFiles(getPetAssetName(res.session.species.id)), ...getAssetFiles(ASSET_NAMES.HUNT_ENCOUNTER_GIF)]
-      });
+      return updatePetInPlace(interaction, buildHuntSessionView({ username, userId, session: res.session }));
     }
     advanceQuests(ctx.db, userId, { type: 'hunt', amount: 1 }, new Date(), ctx.repo);
     evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
-    return updatePetInPlace(interaction, {
-      embeds: [buildHuntResultEmbed({ username, result: res.result })],
-      components: buildHuntResultComponents(userId),
-      files: [...getAssetFiles(getPetAssetName(res.result.species.id)), ...getAssetFiles(getHuntResultGifName(res.result))]
-    });
+    return updatePetInPlace(interaction, buildHuntResultView({ username, userId, result: res.result }));
   }
 }
 
@@ -327,34 +316,24 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
       onTurnTimeout: createArenaTimeoutHandler(ctx)
     });
     if (!res.ok) {
-      await updatePetInPlace(interaction, {
-        content: res.reason === 'expired'
-          ? '⏱️ Lời mời thách đấu này đã hết hạn.'
-          : '⚠️ Lời mời thách đấu đã bị hủy do không còn đủ điều kiện.',
-        embeds: [buildArenaInviteEmbed(invite)],
-        components: buildArenaInviteComponents(inviteId, true),
-        files: getAssetFiles(getPetAssetName(invite.challengerStats.species.id))
-      });
+      const notice = res.reason === 'expired'
+        ? '⏱️ Lời mời thách đấu này đã hết hạn.'
+        : '⚠️ Lời mời thách đấu đã bị hủy do không còn đủ điều kiện.';
+      await updatePetInPlace(interaction, buildArenaInviteView(invite, { disabled: true, statusNotice: notice }));
       return interaction.followUp({
         content: '⚠️ Không thể bắt đầu trận đấu (kiểm tra lại Thể lực Pet hoặc số dư xu).',
         flags: MessageFlags.Ephemeral
       });
     }
     if (res.declined) {
-      return updatePetInPlace(interaction, {
-        content: `✖️ <@${userId}> đã từ chối lời mời thách đấu.`,
-        embeds: [buildArenaInviteEmbed(res.invite)],
-        components: buildArenaInviteComponents(inviteId, true),
-        files: getAssetFiles(getPetAssetName(res.invite.challengerStats.species.id))
-      });
+      return updatePetInPlace(
+        interaction,
+        buildArenaInviteView(res.invite, { disabled: true, statusNotice: `✖️ <@${userId}> đã từ chối lời mời thách đấu.` })
+      );
     }
     let updated;
     try {
-      updated = await updatePetInPlace(interaction, {
-        embeds: [buildArenaBattleEmbed({ match: res.match })],
-        components: buildArenaBattleComponents(res.match),
-        files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
-      });
+      updated = await updatePetInPlace(interaction, buildArenaBattleView({ match: res.match }));
     } catch (err) {
       ctx.arenaManager.cancelMatch(res.match.id);
       throw err;
@@ -395,19 +374,10 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
       if (res.settlement.loserId && !res.settlement.isPve) {
         evaluateAndUnlockTitles(ctx.db, ctx.repo, res.settlement.loserId);
       }
-      const winSpecies = (res.settlement.winnerId === res.match.p1.userId ? res.match.p1 : res.match.p2).species;
-      return updatePetInPlace(interaction, {
-        embeds: [buildArenaBattleEmbed({ match: res.match, settlement: res.settlement })],
-        components: buildArenaBattleComponents(res.match),
-        files: getAssetFiles(getPetAssetName(winSpecies.id))
-      });
+      return updatePetInPlace(interaction, buildArenaBattleView({ match: res.match, settlement: res.settlement }));
     }
 
-    return updatePetInPlace(interaction, {
-      embeds: [buildArenaBattleEmbed({ match: res.match })],
-      components: buildArenaBattleComponents(res.match),
-      files: getAssetFiles(getPetAssetName(res.match.p2.species.id))
-    });
+    return updatePetInPlace(interaction, buildArenaBattleView({ match: res.match }));
   }
 }
 

@@ -12,6 +12,7 @@ import { handlePrefixMessage } from '../src/commands/prefix/index.js';
 import { execute as executePet } from '../src/commands/slash/pet.js';
 import { execute as executeDau } from '../src/commands/slash/dau.js';
 import { executeHuntStartFlow, executePveStartFlow } from '../src/interactions/petViews.js';
+import { inspectV2Components } from '../src/ui/v2.js';
 
 function createTestCtx() {
   const db = initDatabase(':memory:');
@@ -44,7 +45,8 @@ test('/pet, .pet, /dau, and .dau commands work and enforce channel + owner rules
     guildId: 'g1',
     reply: async (p) => { slashReply = p; }
   });
-  assert.ok(slashReply.embeds[0].data.title.includes('Trung Tâm Pet'));
+  assert.equal(Boolean(slashReply.flags & MessageFlags.IsComponentsV2), true);
+  assert.ok(inspectV2Components(slashReply.components).textContents.join('\n').includes('Trung Tâm Pet'));
 
   let prefixReply = null;
   const handledPet = await handlePrefixMessage(ctx, {
@@ -57,7 +59,8 @@ test('/pet, .pet, /dau, and .dau commands work and enforce channel + owner rules
     reply: async (p) => { prefixReply = p; }
   });
   assert.equal(handledPet, true);
-  assert.ok(prefixReply.embeds[0].data.title.includes('Trung Tâm Pet'));
+  assert.equal(Boolean(prefixReply.flags & MessageFlags.IsComponentsV2), true);
+  assert.ok(inspectV2Components(prefixReply.components).textContents.join('\n').includes('Trung Tâm Pet'));
 
   // Non-owner blocked on pet:* and hunt:*
   let blockReply = null;
@@ -84,7 +87,11 @@ test('/pet, .pet, /dau, and .dau commands work and enforce channel + owner rules
     },
     reply: async (p) => { dauReply = p; return { id: 'inv_msg_1', edit: async () => {} }; }
   });
-  assert.ok(dauReply.embeds[0].data.title.includes('Thách Đấu 1v1'));
+  assert.equal(Boolean(dauReply.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('content' in dauReply && dauReply.content !== undefined, false);
+  const dauText = inspectV2Components(dauReply.components).textContents.join('\n');
+  assert.ok(dauText.includes('Thách Đấu 1v1'));
+  assert.ok(dauText.includes('<@u2>'));
   assert.equal(ctx.arenaManager.hasActiveParticipant('u1'), true);
 
   // .san blocked when channel restricted or missing UseApplicationCommands
@@ -145,9 +152,10 @@ test('PvP router locks first action ephemerally, edits battle board once on roun
     message: { id: 'msg_1', edit: async () => {} },
     update: async (p) => { acceptEdit = p; return { id: 'msg_1', edit: async () => {} }; }
   });
-  assert.ok(acceptEdit.embeds[0].data.title.includes('Hiệp 1'));
+  assert.equal(Boolean(acceptEdit.flags & MessageFlags.IsComponentsV2), true);
+  assert.ok(inspectV2Components(acceptEdit.components).textContents.join('\n').includes('Hiệp 1'));
 
-  const matchId = acceptEdit.components[0].components[0].toJSON().custom_id.split(':')[2];
+  const matchId = inspectV2Components(acceptEdit.components).actionRows[0].components[0].custom_id.split(':')[2];
 
   // Stranger rejected ephemerally
   let strangerReply = null;
@@ -184,7 +192,8 @@ test('PvP router locks first action ephemerally, edits battle board once on roun
     guildId: 'g1',
     update: async (p) => { roundUpdate = p; }
   });
-  assert.ok(roundUpdate.embeds[0].data.title.includes('Hiệp 2'));
+  assert.equal(Boolean(roundUpdate.flags & MessageFlags.IsComponentsV2), true);
+  assert.ok(inspectV2Components(roundUpdate.components).textContents.join('\n').includes('Hiệp 2'));
 
   // u2 forfeits -> u1 wins and win_arena quest advances
   let finishUpdate = null;
@@ -195,7 +204,8 @@ test('PvP router locks first action ephemerally, edits battle board once on roun
     guildId: 'g1',
     update: async (p) => { finishUpdate = p; }
   });
-  assert.ok(finishUpdate.embeds[0].data.title.includes('Chiến Thắng'));
+  assert.equal(Boolean(finishUpdate.flags & MessageFlags.IsComponentsV2), true);
+  assert.ok(inspectV2Components(finishUpdate.components).textContents.join('\n').includes('Chiến Thắng'));
   const quests = ctx.db.prepare("SELECT * FROM user_quests WHERE user_id = 'u1' AND quest_type = 'win_arena'").all();
   assert.equal(quests[0].progress, 1);
   ctx.db.close();
@@ -258,7 +268,7 @@ test('Review fixes: Round 1 arms turn timer, arena:accept cleans up on send erro
     guildId: 'g1',
     update: async (p) => { acceptEdit = p; return { id: 'm1', edit: async () => {} }; }
   });
-  const pvpMatchId = acceptEdit.components[0].components[0].toJSON().custom_id.split(':')[2];
+  const pvpMatchId = inspectV2Components(acceptEdit.components).actionRows[0].components[0].custom_id.split(':')[2];
   const pvpMatch = ctx.arenaManager.getMatch(pvpMatchId);
   assert.ok(pvpMatch.turnTimer !== null, 'PvP Round 1 must arm turnTimer');
   ctx.arenaManager.cancelMatch(pvpMatchId);
@@ -294,7 +304,7 @@ test('Review fixes: Round 1 arms turn timer, arena:accept cleans up on send erro
     channelId: 'ch1',
     sendFn: async (p) => { capturedPve = p; return { id: 'pve_msg2', edit: async () => {} }; }
   });
-  const pveId = capturedPve.components[0].components[0].toJSON().custom_id.split(':')[2];
+  const pveId = inspectV2Components(capturedPve.components).actionRows[0].components[0].custom_id.split(':')[2];
   assert.ok(ctx2.arenaManager.getMatch(pveId).turnTimer !== null, 'PvE Round 1 must arm turnTimer');
 
   await handleComponentInteraction(ctx2, {
@@ -314,7 +324,8 @@ test('Review fixes: Round 1 arms turn timer, arena:accept cleans up on send erro
   const mythicFishId = ctx2.repo.addFish('u1', { fishId: 'hai_long_than_thoai', rarity: 'mythic', weight: 200, price: 15000 });
   const { buildHuntPrepView } = await import('../src/interactions/petViews.js');
   const prep = buildHuntPrepView(ctx2, 'u1', 'Minh', {});
-  const baitOpts = prep.components[2].components[0].toJSON().options.map((o) => Number(o.value));
+  const baitRow = inspectV2Components(prep.components).actionRows.find((r) => r.components[0].custom_id.startsWith('hunt:start:'));
+  const baitOpts = baitRow.components[0].options.map((o) => Number(o.value));
   assert.ok(baitOpts.includes(mythicFishId), 'Hunt bait select must include high-value unlocked fish beyond top 25 cheapest');
 
   // 5) pet:renamesubmit renames pet via modal flow
@@ -423,7 +434,11 @@ test('Review round 2 fixes: .dau rejects invalid bets, missing pet activate/lock
     update: async (p) => { updatedInviteMsg = p; return p; },
     followUp: async (p) => { acceptFollowUp = p; }
   });
-  assert.equal(updatedInviteMsg.components[0].components.every((btn) => btn.toJSON().disabled === true), true);
+  assert.equal(Boolean(updatedInviteMsg.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('content' in updatedInviteMsg && updatedInviteMsg.content !== undefined, false);
+  const updatedInviteStats = inspectV2Components(updatedInviteMsg.components);
+  assert.ok(updatedInviteStats.textContents.join('\n').includes('không còn đủ điều kiện'));
+  assert.equal(updatedInviteStats.actionRows[0].components.every((btn) => btn.disabled === true), true);
   assert.equal(acceptFollowUp.flags, MessageFlags.Ephemeral);
 
   ctx.db.close();
