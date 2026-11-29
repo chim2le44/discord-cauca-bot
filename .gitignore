@@ -8,6 +8,7 @@ node_modules/
 *.db-shm
 .cauca.lock
 .superpowers/
+.worktrees/
 *.log
 .DS_Store
 Thumbs.db
