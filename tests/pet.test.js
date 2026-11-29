@@ -189,7 +189,7 @@ test('evolution, iv_tonic, crafting, shop, capacity upgrade, and 2-way fishing b
   assert.equal(buyPetShopItem({ db, repo, userId: 'u1', itemId: 'trap_rope', quantity: 2 }).ok, true);
   assert.equal(upgradePetCapacity({ db, repo, userId: 'u1' }).newCapacity, 8);
 
-  repo.updateArenaStats('u1', { elo: 1250 });
+  repo.updateArenaStats('u1', { elo: 1250, pvp_wins: 5 });
   const unlocked = evaluateAndUnlockTitles(db, repo, 'u1', now);
   const ids = unlocked.map((t) => t.id);
   assert.ok(ids.includes('title_pet_legend'));

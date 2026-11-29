@@ -97,15 +97,23 @@ async function handlePet({ ctx, interaction, action, parts, userId, username }) 
   }
   if (action === 'activate') {
     const petId = Number(parts[2]) || 0;
-    setActivePet({ db: ctx.db, repo: ctx.repo, userId, petId });
-    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
-    return interaction.followUp({ content: `⭐ Đã chọn Pet **#${petId}** làm đồng hành xuất chiến!`, flags: MessageFlags.Ephemeral });
+    const res = setActivePet({ db: ctx.db, repo: ctx.repo, userId, petId });
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, res.ok ? petId : 0));
+    return interaction.followUp({
+      content: res.ok ? `⭐ Đã chọn Pet **#${petId}** làm đồng hành xuất chiến!` : '⚠️ Không tìm thấy Pet này (có thể đã được phóng thích).',
+      flags: MessageFlags.Ephemeral
+    });
   }
   if (action === 'lock') {
     const petId = Number(parts[2]) || 0;
     const res = togglePetLock({ db: ctx.db, repo: ctx.repo, userId, petId });
-    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, petId));
-    return interaction.followUp({ content: res.locked ? `🔒 Đã khóa Pet #${petId}.` : `🔓 Đã mở khóa Pet #${petId}.`, flags: MessageFlags.Ephemeral });
+    await updatePetInPlace(interaction, buildPetTeamView(ctx, userId, username, res.ok ? petId : 0));
+    const msg = !res.ok
+      ? '⚠️ Không tìm thấy Pet này (có thể đã được phóng thích).'
+      : res.locked
+        ? `🔒 Đã khóa Pet #${petId}.`
+        : `🔓 Đã mở khóa Pet #${petId}.`;
+    return interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral });
   }
   if (action === 'gearpick') {
     const petId = Number(parts[2]) || 0;
@@ -319,13 +327,25 @@ async function handleArena({ ctx, interaction, action, parts, userId, username, 
       onTurnTimeout: createArenaTimeoutHandler(ctx)
     });
     if (!res.ok) {
-      return interaction.reply({ content: '⚠️ Không thể bắt đầu trận đấu (kiểm tra lại Thể lực Pet hoặc số dư xu).', flags: MessageFlags.Ephemeral });
+      await updatePetInPlace(interaction, {
+        content: res.reason === 'expired'
+          ? '⏱️ Lời mời thách đấu này đã hết hạn.'
+          : '⚠️ Lời mời thách đấu đã bị hủy do không còn đủ điều kiện.',
+        embeds: [buildArenaInviteEmbed(invite)],
+        components: buildArenaInviteComponents(inviteId, true),
+        files: getAssetFiles(getPetAssetName(invite.challengerStats.species.id))
+      });
+      return interaction.followUp({
+        content: '⚠️ Không thể bắt đầu trận đấu (kiểm tra lại Thể lực Pet hoặc số dư xu).',
+        flags: MessageFlags.Ephemeral
+      });
     }
     if (res.declined) {
-      return interaction.update({
+      return updatePetInPlace(interaction, {
         content: `✖️ <@${userId}> đã từ chối lời mời thách đấu.`,
         embeds: [buildArenaInviteEmbed(res.invite)],
-        components: buildArenaInviteComponents(inviteId, true)
+        components: buildArenaInviteComponents(inviteId, true),
+        files: getAssetFiles(getPetAssetName(res.invite.challengerStats.species.id))
       });
     }
     let updated;

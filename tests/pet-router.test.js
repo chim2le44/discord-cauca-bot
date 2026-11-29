@@ -355,3 +355,76 @@ test('Review fixes: Round 1 arms turn timer, arena:accept cleans up on send erro
   ctx.db.close();
   ctx2.db.close();
 });
+
+test('Review round 2 fixes: .dau rejects invalid bets, missing pet activate/lock returns warning, and arena precheck_failed disables invite buttons', async () => {
+  const ctx = createTestCtx();
+  ctx.repo.getOrCreateUser('u1');
+  ctx.repo.getOrCreateUser('u2');
+  const p1 = ctx.repo.addPet('u1', { speciesId: 'pet_turtle_moss' });
+  const p2 = ctx.repo.addPet('u2', { speciesId: 'pet_crab_ember' });
+  ctx.repo.updateUser('u1', { active_pet_id: p1, coins: 5000 });
+  ctx.repo.updateUser('u2', { active_pet_id: p2, coins: 5000 });
+
+  // 1) .dau rejects negative / decimal / alpha bets without creating invite
+  for (const bad of ['.dau <@u2> -500', '.dau <@u2> 10k', '.dau <@u2> 1.5']) {
+    let reply = null;
+    await handlePrefixMessage(ctx, {
+      author: { id: 'u1', username: 'Minh', bot: false },
+      member: { displayName: 'Minh' },
+      guild: { id: 'g1' },
+      guildId: 'g1',
+      channelId: 'ch1',
+      mentions: { users: { first: () => ({ id: 'u2', username: 'Lan', bot: false }) } },
+      content: bad,
+      reply: async (p) => { reply = p; }
+    });
+    assert.ok(reply.content.includes('không hợp lệ'));
+    assert.equal(ctx.arenaManager.hasActiveParticipant('u1'), false);
+  }
+
+  // 2) pet:activate and pet:lock on released/nonexistent pet warn user cleanly
+  let actFollow = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'pet:activate:9999:u1',
+    user: { id: 'u1', username: 'Minh' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => p,
+    followUp: async (p) => { actFollow = p; }
+  });
+  assert.ok(actFollow.content.includes('Không tìm thấy'));
+
+  let lockFollow = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'pet:lock:9999:u1',
+    user: { id: 'u1', username: 'Minh' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => p,
+    followUp: async (p) => { lockFollow = p; }
+  });
+  assert.ok(lockFollow.content.includes('Không tìm thấy'));
+
+  // 3) arena:accept precheck_failed disables invite buttons & sends ephemeral explanation
+  const inv = ctx.arenaManager.createPvpInvite({
+    challengerId: 'u1', challengerName: 'Minh',
+    opponentId: 'u2', opponentName: 'Lan',
+    bet: 2000, channelId: 'ch1', guildId: 'g1'
+  }).invite;
+  ctx.repo.updateUser('u2', { coins: 100 }); // below bet before accepting
+
+  let updatedInviteMsg = null;
+  let acceptFollowUp = null;
+  await handleComponentInteraction(ctx, {
+    customId: `arena:accept:${inv.id}:global`,
+    user: { id: 'u2', username: 'Lan' },
+    channelId: 'ch1',
+    guildId: 'g1',
+    update: async (p) => { updatedInviteMsg = p; return p; },
+    followUp: async (p) => { acceptFollowUp = p; }
+  });
+  assert.equal(updatedInviteMsg.components[0].components.every((btn) => btn.toJSON().disabled === true), true);
+  assert.equal(acceptFollowUp.flags, MessageFlags.Ephemeral);
+
+  ctx.db.close();
+});

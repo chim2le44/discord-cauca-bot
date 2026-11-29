@@ -345,6 +345,8 @@ export function createArenaManager({ db, repo }) {
     if (action === 'guard') {
       attacker.rage = Math.min(100, attacker.rage + 20);
       logs.push(`🛡️ **${attacker.nickname}** vào thế Thủ & Phản Đòn (+20 Nộ).`);
+      if (attacker.atkDownTurns > 0) attacker.atkDownTurns -= 1;
+      if (defender.defUpTurns > 0) defender.defUpTurns -= 1;
       return;
     }
 
@@ -452,6 +454,8 @@ export function createArenaManager({ db, repo }) {
         defender.atkDownPct = skillEffect.pct;
       }
     }
+    if (attacker.atkDownTurns > 0) attacker.atkDownTurns -= 1;
+    if (defender.defUpTurns > 0) defender.defUpTurns -= 1;
   }
 
   function tickStatusEffects(fighter, logs) {
@@ -461,8 +465,6 @@ export function createArenaManager({ db, repo }) {
       fighter.burnTurns -= 1;
       logs.push(`🔥 **${fighter.nickname}** chịu Thiêu Đốt **-${burnDmg} HP**`);
     }
-    if (fighter.defUpTurns > 0) fighter.defUpTurns -= 1;
-    if (fighter.atkDownTurns > 0) fighter.atkDownTurns -= 1;
   }
 
   function settleFinishedMatch(match, winnerId, reason, nowMs, rng = Math.random) {

@@ -157,3 +157,59 @@ test('PvP daily reward cap, double-timeout forfeit, and PvE 3 tiers work cleanly
   assert.equal(pveRes.settlement.winnerId, 'u1');
   db.close();
 });
+
+test('slow pet self_def_up and target_atk_down last full 2 opponent turns', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const arena = createArenaManager({ db, repo });
+  const now = 1_700_000_000_000;
+
+  seedFighter(db, repo, 'u_fast', 'pet_eel_spark', 5000, now); // high SPD
+  seedFighter(db, repo, 'u_slow', 'pet_turtle_moss', 5000, now); // low SPD, self_def_up 2 turns
+
+  const inv1 = arena.createPvpInvite({ challengerId: 'u_fast', opponentId: 'u_slow', bet: 0, channelId: 'ch1', nowMs: now });
+  const m1 = arena.respondPvpInvite({ inviteId: inv1.invite.id, userId: 'u_slow', accept: true, nowMs: now + 10 }).match;
+  m1.p2.rage = 60;
+  m1.p1.hp = 9999;
+  m1.p2.hp = 9999;
+
+  // Round 1: u_fast hits first, u_slow moves second and casts self_def_up (2 turns)
+  arena.submitAction({ matchId: m1.id, userId: 'u_fast', action: 'basic', nowMs: now + 20 });
+  arena.submitAction({ matchId: m1.id, userId: 'u_slow', action: 'skill', nowMs: now + 30, rng: () => 0.5 });
+  assert.equal(m1.p2.defUpTurns, 2);
+
+  // Round 2: u_fast hits into defUp -> 1 turn left
+  arena.submitAction({ matchId: m1.id, userId: 'u_fast', action: 'basic', nowMs: now + 40 });
+  arena.submitAction({ matchId: m1.id, userId: 'u_slow', action: 'basic', nowMs: now + 50, rng: () => 0.5 });
+  assert.equal(m1.p2.defUpTurns, 1);
+
+  // Round 3: u_fast hits into defUp -> 0 turns left
+  arena.submitAction({ matchId: m1.id, userId: 'u_fast', action: 'basic', nowMs: now + 60 });
+  arena.submitAction({ matchId: m1.id, userId: 'u_slow', action: 'basic', nowMs: now + 70, rng: () => 0.5 });
+  assert.equal(m1.p2.defUpTurns, 0);
+  arena.cancelMatch(m1.id);
+
+  // Slow pet casting target_atk_down (pet_croc_mud)
+  const pCroc = repo.addPet('u_slow', { speciesId: 'pet_croc_mud', ivHp: 10, ivAtk: 10, ivDef: 10, ivSpd: 10, caughtAt: now });
+  repo.updateUser('u_slow', { active_pet_id: pCroc });
+  const inv2 = arena.createPvpInvite({ challengerId: 'u_fast', opponentId: 'u_slow', bet: 0, channelId: 'ch1', nowMs: now + 100 });
+  const m2 = arena.respondPvpInvite({ inviteId: inv2.invite.id, userId: 'u_slow', accept: true, nowMs: now + 110 }).match;
+  m2.p2.rage = 60;
+  m2.p1.hp = 9999;
+  m2.p2.hp = 9999;
+
+  arena.submitAction({ matchId: m2.id, userId: 'u_fast', action: 'basic', nowMs: now + 120 });
+  arena.submitAction({ matchId: m2.id, userId: 'u_slow', action: 'skill', nowMs: now + 130, rng: () => 0.5 });
+  assert.equal(m2.p1.atkDownTurns, 2);
+
+  arena.submitAction({ matchId: m2.id, userId: 'u_fast', action: 'basic', nowMs: now + 140 });
+  arena.submitAction({ matchId: m2.id, userId: 'u_slow', action: 'basic', nowMs: now + 150, rng: () => 0.5 });
+  assert.equal(m2.p1.atkDownTurns, 1);
+
+  arena.submitAction({ matchId: m2.id, userId: 'u_fast', action: 'basic', nowMs: now + 160 });
+  arena.submitAction({ matchId: m2.id, userId: 'u_slow', action: 'basic', nowMs: now + 170, rng: () => 0.5 });
+  assert.equal(m2.p1.atkDownTurns, 0);
+  arena.cancelMatch(m2.id);
+
+  db.close();
+});

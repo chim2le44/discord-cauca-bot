@@ -141,10 +141,11 @@ function main() {
     }
   });
 
-  async function syncSlashCommands(readyClient) {
-    await readyClient.application?.commands?.set([]).catch(() => {});
+  const GLOBAL_SYNC_GUILD_THRESHOLD = 25;
 
+  async function syncSlashCommands(readyClient) {
     if (env.guildId) {
+      await readyClient.application?.commands?.set([]).catch(() => {});
       const guild = await readyClient.guilds.fetch(env.guildId).catch(() => null);
       if (guild) {
         await guild.commands.set(SLASH_COMMANDS);
@@ -158,11 +159,25 @@ function main() {
       console.log('ℹ️ Bot chưa nằm trong server nào — hãy dùng link OAuth2 để mời bot vào server nhé!');
       return;
     }
+    if (guilds.length > GLOBAL_SYNC_GUILD_THRESHOLD) {
+      await readyClient.application?.commands?.set(SLASH_COMMANDS);
+      if (repo.getServerState('slash_sync_mode') !== 'global') {
+        for (const guild of guilds) {
+          await guild.commands.set([]).catch(() => {});
+        }
+        repo.setServerState('slash_sync_mode', 'global');
+      }
+      console.log(`✅ Đã đồng bộ ${SLASH_COMMANDS.length} lệnh "/" ở chế độ global (${guilds.length} server).`);
+      return;
+    }
+
+    await readyClient.application?.commands?.set([]).catch(() => {});
     for (const guild of guilds) {
       await guild.commands.set(SLASH_COMMANDS).catch((err) => {
         console.error(`[Deploy Warning] Không thể đồng bộ lệnh cho server ${guild.name}:`, err.message);
       });
     }
+    repo.setServerState('slash_sync_mode', 'guild');
     console.log(`✅ Đã tự động đồng bộ ${SLASH_COMMANDS.length} lệnh "/" cho ${guilds.length} server.`);
   }
 
@@ -183,7 +198,7 @@ function main() {
   });
 
   client.on(Events.GuildCreate, async (guild) => {
-    if (!env.guildId) {
+    if (!env.guildId && client.guilds.cache.size <= GLOBAL_SYNC_GUILD_THRESHOLD) {
       await guild.commands.set(SLASH_COMMANDS).catch(() => {});
     }
   });

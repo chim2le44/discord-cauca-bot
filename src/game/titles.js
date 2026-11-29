@@ -26,7 +26,7 @@ function meetsTitleRule(rule, { user, dexSet, caughtRarities, itemMap, pets, are
     return pets.some((p) => (p.stars || 1) >= rule.value);
   }
   if (rule.type === 'arena_elo_gte') {
-    return (arenaStats?.elo || 1000) >= rule.value;
+    return (arenaStats?.elo || 0) >= rule.value;
   }
   return false;
 }
@@ -39,7 +39,7 @@ export function evaluateAndUnlockTitles(db, repo, userId, nowMs = Date.now()) {
   const caughtRarities = new Set(dexRows.map((d) => FISH_MAP[d.fish_id]?.rarity).filter(Boolean));
   const itemMap = new Map(repo.listUserItems(userId).map((i) => [i.item_id, i.quantity]));
   const pets = repo.listUserPets?.(userId) || [];
-  const arenaStats = repo.getOrCreateArenaStats?.(userId, new Date(nowMs)) || null;
+  const arenaStats = repo.getArenaStats?.(userId) || null;
 
   const newlyUnlocked = [];
   for (const title of TITLES) {

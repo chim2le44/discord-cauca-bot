@@ -11,6 +11,7 @@ export function getLeaderboard(db, metric = 'coins', limit = 10) {
       SELECT a.user_id, a.elo, a.pvp_wins, a.pvp_losses, a.best_streak, u.active_title
       FROM arena_stats a
       JOIN users u ON u.user_id = a.user_id
+      WHERE (a.pvp_wins + a.pvp_losses) > 0
       ORDER BY a.elo DESC, a.pvp_wins DESC
       LIMIT ?
     `).all(limit);

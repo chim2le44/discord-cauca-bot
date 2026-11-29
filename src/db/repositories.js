@@ -394,6 +394,10 @@ export function createRepositories(db) {
     return res.changes > 0;
   }
 
+  function getArenaStats(userId) {
+    return getArenaStatsStmt.get(userId) || null;
+  }
+
   function getOrCreateArenaStats(userId, now = new Date()) {
     const todayVn = getVnDateString(now);
     getOrCreateUser(userId, now.getTime());
@@ -471,6 +475,7 @@ export function createRepositories(db) {
     addPet,
     updatePet,
     deletePet,
+    getArenaStats,
     getOrCreateArenaStats,
     updateArenaStats,
     listUnlockedSellableFish,

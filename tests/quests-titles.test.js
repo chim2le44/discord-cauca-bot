@@ -59,5 +59,14 @@ test('titles unlock and leaderboard ranks across 4 tabs', () => {
     const rows = getLeaderboard(db, m, 10);
     assert.equal(rows[0].user_id, 'u1');
   }
+
+  // Fishing-only user must not pollute arena_stats or arena_elo leaderboard
+  assert.equal(repo.getArenaStats('u1'), null);
+  repo.getOrCreateUser('u_pve_only');
+  repo.updateArenaStats('u_pve_only', { daily_hunts: 2 }); // 0 PvP matches
+  repo.getOrCreateUser('u_fighter');
+  repo.updateArenaStats('u_fighter', { elo: 984, pvp_losses: 1 });
+  const eloBoard = getLeaderboard(db, 'arena_elo', 10);
+  assert.deepEqual(eloBoard.map((r) => r.user_id), ['u_fighter']);
   db.close();
 });

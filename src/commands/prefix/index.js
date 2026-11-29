@@ -138,8 +138,12 @@ export async function handlePrefixMessage(ctx, message) {
         await sendFn({ content: '⚔️ Cú pháp: `.dau @người_chơi [số_xu]` (tối đa 50,000 xu).' });
         return true;
       }
-      const betArg = parsed.args.find((a) => /^\d+$/.test(a));
-      const bet = betArg ? Number(betArg) : 0;
+      const extraArgs = parsed.args.filter((a) => !/^<@!?\d+>$/.test(a));
+      if (extraArgs.length > 1 || (extraArgs.length === 1 && !/^\d+$/.test(extraArgs[0]))) {
+        await sendFn({ content: '⚠️ Số xu cược không hợp lệ. Cú pháp: `.dau @người_chơi [số_xu]` (số nguyên không âm, tối đa 50,000 xu).' });
+        return true;
+      }
+      const bet = extraArgs.length === 1 ? Number(extraArgs[0]) : 0;
       await executePvpChallengeFlow(ctx, {
         challengerId: userId,
         challengerName: username,
