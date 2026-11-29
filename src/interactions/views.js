@@ -252,8 +252,8 @@ export function buildSellPromptView(ctx, userId, guildId = '') {
   };
 }
 
-export function buildHelpView() {
-  return { embeds: [buildHelpEmbed()] };
+export function buildHelpView({ isAdmin = false } = {}) {
+  return { embeds: [buildHelpEmbed({ isAdmin })] };
 }
 
 export function buildAfkView(ctx, userId, username, guildId = '', lastReport = null) {

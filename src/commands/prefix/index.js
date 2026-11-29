@@ -2,7 +2,7 @@ import { RARITIES } from '../../data/fish.js';
 import { sellFish } from '../../game/economy.js';
 import { advanceQuests } from '../../game/quests.js';
 import { evaluateAndUnlockTitles } from '../../game/titles.js';
-import { canUsePrefixInChannel, isChannelAllowed } from '../../interactions/guards.js';
+import { canUsePrefixInChannel, isAdminMember, isBotOwner, isChannelAllowed } from '../../interactions/guards.js';
 import {
   buildAfkView,
   buildHelpView,
@@ -155,9 +155,11 @@ export async function handlePrefixMessage(ctx, message) {
       });
       return true;
     }
-    case 'help':
-      await sendFn(buildHelpView());
+    case 'help': {
+      const isAdmin = isAdminMember(message.member) || isBotOwner(userId, ctx.ownerIds);
+      await sendFn(buildHelpView({ isAdmin }));
       return true;
+    }
     default:
       return false;
   }

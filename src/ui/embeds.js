@@ -591,46 +591,37 @@ export function buildBossEmbed({ bossState, ended = false, defeated = false, pay
     .setFooter({ text: defeated ? 'Phần thưởng đã được gửi vào túi đồ của người tham chiến' : 'Người tham chiến vẫn nhận được xu an ủi' });
 }
 
-export function buildHelpEmbed() {
+export function buildHelpEmbed({ isAdmin = false } = {}) {
+  const fields = [
+    {
+      name: '🎣 Câu Cá & Kinh Tế',
+      value: [
+        '`/fish` · `.f` — Quăng cần câu cá',
+        '`/afk` · `.afk` — Treo câu tự động (tối đa 8 giờ)',
+        '`/hoso` · `.hoso [@ai]` — Túi cá, Bể cá, Cửa hàng, Nhiệm vụ, Top...',
+        '`.ban [all | thuong..thanthoai]` — Bán nhanh cá chưa khóa'
+      ].join('\n')
+    },
+    {
+      name: '🐾 Thủy Thú, Săn & Đấu Trường',
+      value: [
+        '`/pet` · `.pet` — Đội Pet, Cho ăn, Tiến hóa, Đấu PvE, Chế đồ',
+        '`.san` — Chuẩn bị đi săn Thủy Thú',
+        '`/dau @ai [xu]` · `.dau @ai [xu]` — Thách đấu Pet 1v1 PvP (cược tối đa 50k)'
+      ].join('\n')
+    }
+  ];
+
+  if (isAdmin) {
+    fields.push({
+      name: '🛠️ Quản Trị (`/admin`)',
+      value: '`kenh-cau` · `kenh-sukien` · `goi-boss` · `gio-vang` · `trang-thai` *(+ `thuong` · `backup` cho Chủ bot)*'
+    });
+  }
+
   return new EmbedBuilder()
     .setColor(THEME.ocean)
-    .setTitle('📘 Danh Sách Lệnh Đầy Đủ — Bot Câu Cá')
-    .addFields(
-      {
-        name: '🎛️ Lệnh Slash (/)',
-        value: [
-          '`/fish` — Mở bến câu tối giản (Quăng cần, Giỏ cá, Bán cá, Hồ sơ)',
-          '`/hoso [nguoi_choi]` — Trung tâm hồ sơ của bạn (hoặc xem người khác)',
-          '`/afk` — Mở bảng treo câu tự động (tối đa 8 giờ/phiên)',
-          '`/pet` — Trung tâm Pet & Đấu Trường (Đội Pet, Đi Săn, Đấu PvE, Chế đồ)',
-          '`/dau <nguoi_choi> [cuoc]` — Thách đấu Pet 1v1 PvP (cược tối đa 50,000 xu)'
-        ].join('\n')
-      },
-      {
-        name: '⚡ Lệnh gõ nhanh (dấu chấm `.`)',
-        value: [
-          '`.f` / `.cau` — Quăng cần câu cá nhanh',
-          '`.afk` — Mở bảng treo câu AFK (tối đa 8 giờ)',
-          '`.ban` / `.sell` `[all | thuong | kha | hiem | suthi | huyenthoai | thanthoai]` — Mở bảng bán hoặc bán nhanh theo bậc',
-          '`.hoso` / `.profile` `[@người_chơi]` — Mở trung tâm Hồ sơ (Cửa hàng, Giỏ cá, Bể cá, Điểm danh, Nhiệm vụ, Rương, Chế tạo, Khu vực, Bách khoa, BXH...)',
-          '`.pet` — Mở Trung tâm Pet & Đấu Trường',
-          '`.san` — Chuẩn bị đi săn Thủy Thú tại khu vực hiện tại',
-          '`.dau @người_chơi [xu]` — Thách đấu PvP 1v1 nhanh',
-          '`.hd` / `.help` — Hiện danh sách lệnh này'
-        ].join('\n')
-      },
-      {
-        name: '🛠️ Quản Trị Server (`/admin`)',
-        value: [
-          '`/admin kenh-cau` — Khóa/mở danh sách kênh được phép câu',
-          '`/admin kenh-sukien` — Đặt kênh thông báo Boss & Giờ Vàng',
-          '`/admin goi-boss` — Triệu hồi Boss Server',
-          '`/admin gio-vang` — Bật Giờ Vàng thủ công (5–120 phút)',
-          '`/admin trang-thai` — Xem uptime, RAM, thống kê & sao lưu',
-          '`/admin thuong` *(Chủ bot)* — Cộng/trừ xu người chơi',
-          '`/admin backup` *(Chủ bot)* — Tạo & tải file sao lưu SQLite `.db.gz`'
-        ].join('\n')
-      }
-    )
-    .setFooter({ text: 'Mẹo: Bấm nút trên /fish, /afk hoặc /hoso để thao tác nhanh tại chỗ' });
+    .setTitle('📘 Hướng Dẫn Nhanh — Bot Câu Cá')
+    .addFields(...fields)
+    .setFooter({ text: 'Mẹo: Mọi thao tác phụ đều nằm sẵn trên nút bấm trong /fish và /pet' });
 }

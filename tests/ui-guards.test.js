@@ -15,7 +15,7 @@ import { formatCoins, renderProgressBar, buildFishDashboardEmbed, buildHelpEmbed
 import { buildDashboardComponents, buildProfileHubComponents } from '../src/ui/components.js';
 import { ASSET_NAMES, PET_ASSET_NAMES, getAssetPath, getPetAssetName, getHuntResultGifName } from '../src/ui/assets.js';
 import { SLASH_COMMANDS } from '../src/commands/slash/index.js';
-import { parsePrefixCommand } from '../src/commands/prefix/index.js';
+import { handlePrefixMessage, parsePrefixCommand } from '../src/commands/prefix/index.js';
 import { buildDexView, buildEquipView, buildProfileHubView, buildTitleView } from '../src/interactions/views.js';
 
 test('channel restriction opens when empty, restricts when configured, respects UseApplicationCommands, and migrates legacy channels', async () => {
@@ -142,17 +142,50 @@ test('2-hub UI builders produce minimal 4-button fishing bar and spacious profil
   db.close();
 });
 
-test('.hd alias maps to help and buildHelpEmbed lists full commands within Discord limits', () => {
+test('.hd alias maps to help, cleans fields, and gates /admin block by permission', async () => {
   assert.deepEqual(parsePrefixCommand('.hd'), { cmd: 'help', args: [] });
-  const helpEmbed = buildHelpEmbed();
-  const fields = helpEmbed.data.fields || [];
-  assert.equal(fields.length, 3);
-  for (const field of fields) {
+  const userEmbed = buildHelpEmbed({ isAdmin: false }).toJSON();
+  assert.equal(userEmbed.fields.length, 2);
+  for (const field of userEmbed.fields) {
     assert.ok(field.value.length > 0 && field.value.length <= 1024, `field ${field.name} length ${field.value.length}`);
   }
-  const combined = fields.map((f) => f.value).join('\n');
-  for (const token of ['.hd', '.f', '.afk', '.ban', '.hoso', '.pet', '.san', '.dau', '/pet', '/dau', '/admin backup']) {
-    assert.ok(combined.includes(token), `missing ${token} in help embed`);
+  const userCombined = userEmbed.fields.map((f) => f.value).join('\n');
+  for (const token of ['/fish', '.f', '/afk', '/hoso', '.ban', '/pet', '.san', '/dau']) {
+    assert.ok(userCombined.includes(token), `missing ${token} in user help embed`);
   }
-  assert.equal(combined.includes('.chetao'), false);
+  assert.equal(userCombined.includes('/admin'), false);
+  assert.equal(userCombined.includes('.chetao'), false);
+
+  const adminEmbed = buildHelpEmbed({ isAdmin: true }).toJSON();
+  assert.equal(adminEmbed.fields.length, 3);
+  assert.ok(adminEmbed.fields[2].value.includes('kenh-cau'));
+  assert.ok(adminEmbed.fields[2].value.length <= 1024);
+
+  // Prefix .hd hides /admin for regular user and shows /admin for bot owner or ManageGuild member
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const ctx = { db, repo, ownerIds: new Set(['owner1']) };
+  let normalReply = null;
+  await handlePrefixMessage(ctx, {
+    author: { id: 'u_normal', username: 'A', bot: false },
+    member: { displayName: 'A', permissions: { has: () => false } },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.hd',
+    reply: async (p) => { normalReply = p; }
+  });
+  assert.equal(normalReply.embeds[0].toJSON().fields.length, 2);
+
+  let ownerReply = null;
+  await handlePrefixMessage(ctx, {
+    author: { id: 'owner1', username: 'Owner', bot: false },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.hd',
+    reply: async (p) => { ownerReply = p; }
+  });
+  assert.equal(ownerReply.embeds[0].toJSON().fields.length, 3);
+  db.close();
 });
