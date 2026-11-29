@@ -4,7 +4,7 @@ import { PET_ITEM_MAP } from '../data/petItems.js';
 import { RECIPES } from '../data/recipes.js';
 import { TITLES } from '../data/titles.js';
 import { ZONE_MAP } from '../data/zones.js';
-import { BAG_FILTERS, BAG_SORTS } from '../db/repositories.js';
+import { resolveBagQueryParts } from '../db/repositories.js';
 import { getCoinsPerHour } from '../game/aquarium.js';
 import { AFK_MAX_DURATION_MS } from '../game/afk.js';
 import { getAquariumUpgradeCost, getBagUpgradeCost, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY } from '../game/economy.js';
@@ -277,8 +277,7 @@ export function buildBagViewPayload({
   filter = 'all',
   sort = 'new'
 }) {
-  const filterMeta = BAG_FILTERS[filter] || BAG_FILTERS.all;
-  const sortMeta = BAG_SORTS[sort] || BAG_SORTS.new;
+  const { filterMeta, sortMeta } = resolveBagQueryParts(filter, sort);
   const emptyText = filterMeta.code === 'all'
     ? '*Giỏ cá đang trống. Hãy ra bến câu ngay!*'
     : `*Không có con cá nào khớp bộ lọc **${filterMeta.label}**.*`;

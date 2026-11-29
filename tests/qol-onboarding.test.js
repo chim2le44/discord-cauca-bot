@@ -67,6 +67,11 @@ test('Task 1: repo bag filter/sort whitelist and getSellEstimatesByTier', () => 
   const fallbackOrder = repo.listBagFish('u1', { limit: 10, offset: 0, filter: 'bad', sort: 'bad' });
   assert.deepEqual(fallbackOrder.map((f) => f.id), [id4, id3, id2, id1]);
 
+  // Prototype-property keys must fall back cleanly instead of throwing SqliteError
+  assert.equal(repo.countBagFish('u1', 0, 'toString'), 4);
+  const protoFallback = repo.listBagFish('u1', { limit: 10, offset: 0, filter: 'constructor', sort: 'toString' });
+  assert.deepEqual(protoFallback.map((f) => f.id), [id4, id3, id2, id1]);
+
   // Locked rare fish (id3) must be excluded from sell estimates
   const est = getSellEstimatesByTier({ db, repo, userId: 'u1', nowMs: 1000 });
   assert.equal(est.totalCount, 3);
@@ -395,8 +400,19 @@ test('Task 5: router handles bag filters/sorts/legacy, sell:tier, aq:autofill, a
   assert.equal(aqFollow.flags, MessageFlags.Ephemeral);
   assert.ok(aqFollow.content.includes('2'));
 
+  // bag:filter / bag:sort with prototype keys must fall back cleanly
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:filter:constructor:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: ['toString'],
+    update: async (p) => { bagUpdated = p; }
+  });
+  assert.ok(assertValidV2Payload(bagUpdated).customIds.includes('bag:prev:all:new:1:u_rt'));
+
   // chest:openall opens all chests and advances open_chest quest
   const todayVn = getVnDateString(new Date());
+  db.prepare("DELETE FROM user_quests WHERE user_id = 'u_rt'").run();
   db.prepare(`
     INSERT INTO user_quests (user_id, quest_date, quest_type, target_meta, progress, target, reward_coins, reward_xp, claimed)
     VALUES ('u_rt', ?, 'open_chest', '{}', 0, 5, 450, 100, 0)

@@ -4,7 +4,7 @@ import { BAITS, CHESTS, HOOKS, LINES, RODS } from '../data/items.js';
 import { RECIPES } from '../data/recipes.js';
 import { TITLE_MAP } from '../data/titles.js';
 import { ZONES } from '../data/zones.js';
-import { BAG_FILTERS, BAG_SORTS } from '../db/repositories.js';
+import { BAG_FILTERS, BAG_SORTS, resolveBagQueryParts } from '../db/repositories.js';
 import { getAquariumUpgradeCost, getBagUpgradeCost, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY } from '../game/economy.js';
 import { DIRECTIONS } from '../game/minigame.js';
 import { formatCoins } from './theme.js';
@@ -77,8 +77,9 @@ export function buildMinigameComponents(ownerId) {
 }
 
 export function buildBagComponents(ownerId, page, totalPages, fishList, { filter = 'all', sort = 'new' } = {}) {
-  const safeFilter = BAG_FILTERS[filter] ? filter : 'all';
-  const safeSort = BAG_SORTS[sort] ? sort : 'new';
+  const { filterMeta, sortMeta } = resolveBagQueryParts(filter, sort);
+  const safeFilter = filterMeta.code;
+  const safeSort = sortMeta.code;
 
   const rows = [
     new ActionRowBuilder().addComponents(

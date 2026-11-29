@@ -19,9 +19,9 @@ export const BAG_SORTS = {
   wd: { code: 'wd', label: 'Nặng nhất', sql: 'weight DESC, id DESC' }
 };
 
-function resolveBagQueryParts(filter, sort) {
-  const f = BAG_FILTERS[filter] || BAG_FILTERS.all;
-  const s = BAG_SORTS[sort] || BAG_SORTS.new;
+export function resolveBagQueryParts(filter, sort) {
+  const f = Object.hasOwn(BAG_FILTERS, filter) ? BAG_FILTERS[filter] : BAG_FILTERS.all;
+  const s = Object.hasOwn(BAG_SORTS, sort) ? BAG_SORTS[sort] : BAG_SORTS.new;
   return { filterMeta: f, sortMeta: s };
 }
 
