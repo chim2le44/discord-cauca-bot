@@ -355,6 +355,10 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
     return interaction.reply({ content: '💨 Trận Boss này đã kết thúc rồi!', flags: MessageFlags.Ephemeral });
   }
 
+  const assistLine = res.petAssist
+    ? `\n🐾 ${res.petAssist.emoji} **${res.petAssist.name}** phụ công **+${res.petAssist.bonusDamage} ST**!`
+    : '';
+
   if (res.defeated) {
     for (const p of res.payouts) {
       evaluateAndUnlockTitles(ctx.db, ctx.repo, p.userId);
@@ -364,7 +368,7 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
       components: buildBossComponents(true)
     });
     return interaction.followUp({
-      content: `⚔️ Bạn tung đòn quyết định gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''} hạ gục Boss!`,
+      content: `⚔️ Bạn tung đòn quyết định gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''} hạ gục Boss!${assistLine}`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -379,7 +383,7 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
     });
   } else {
     await interaction.reply({
-      content: `⚔️ Bạn gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''}! (Boss còn **${formatCoins(res.hp)} HP**)`,
+      content: `⚔️ Bạn gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''}! (Boss còn **${formatCoins(res.hp)} HP**)${assistLine}`,
       flags: MessageFlags.Ephemeral
     });
   }

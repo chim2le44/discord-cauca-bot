@@ -202,3 +202,91 @@ test('scheduler does not overwrite or clear newer AFK message if user navigates 
   sched.stop();
   db.close();
 });
+
+test('boss attack includes capped active pet assist without stamina cost, and boss defeat grants pet EXP and drops', async () => {
+  const { MAX_PET_LEVEL } = await import('../src/game/pet.js');
+  const { buildBossEmbed } = await import('../src/ui/embeds.js');
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+
+  // u1: Lv30 Mythic Pet at 0 stamina -> stamina must remain 0 and bonus damage capped at 45 (72 on crit)
+  repo.getOrCreateUser('u1');
+  const p1 = repo.addPet('u1', { speciesId: 'pet_dragon_tide', ivHp: 15, ivAtk: 15, ivDef: 15, ivSpd: 15 });
+  repo.updatePet('u1', p1, { level: MAX_PET_LEVEL, stars: 3, stamina: 0, stamina_updated_at: 1_000_000 });
+  repo.updateUser('u1', { active_pet_id: p1 });
+
+  // u2: Lv1 Pet -> gains Pet EXP on kill
+  repo.getOrCreateUser('u2');
+  const p2 = repo.addPet('u2', { speciesId: 'pet_turtle_moss' });
+  repo.updateUser('u2', { active_pet_id: p2 });
+
+  // u3: active_pet_id pointing to deleted pet -> safe fallback, still gets rank 2-3 drops
+  repo.getOrCreateUser('u3');
+  repo.updateUser('u3', { active_pet_id: 99999 });
+
+  // u4: no active pet, low damage (< 50), u5: rank 4 with damage >= 50
+  repo.getOrCreateUser('u4');
+  repo.getOrCreateUser('u5');
+
+  const mgr = createBossManager({ db, repo });
+
+  // Timeout gives no pet drops or pet EXP
+  mgr.spawnBoss({ bossId: 'boss_megalodon', channelId: 'c1', nowMs: 1_000_000 });
+  const hNoPet = mgr.attackBoss({ userId: 'u4', nowMs: 1_000_500, rng: () => 0.5 });
+  assert.equal(hNoPet.petAssist, null);
+  const timeoutRes = mgr.finishBoss(false, 1_400_000);
+  assert.deepEqual(timeoutRes.payouts[0].petDrops, []);
+  assert.equal(timeoutRes.payouts[0].petExp, 0);
+
+  // Defeat scenario across 5 contributors
+  mgr.spawnBoss({ bossId: 'boss_dragon', channelId: 'c1', nowMs: 2_000_000 });
+  const h1 = mgr.attackBoss({ userId: 'u1', nowMs: 2_000_500, rng: () => 0.5 }); // non-crit (0.5 >= 0.20)
+  assert.equal(h1.ok, true);
+  assert.ok(h1.petAssist && h1.petAssist.bonusDamage === 45);
+  assert.equal(repo.getPetById('u1', p1).stamina, 0);
+
+  const h1Crit = mgr.attackBoss({ userId: 'u1', nowMs: 2_005_000, rng: () => 0.1 }); // crit (0.1 < 0.20)
+  assert.equal(h1Crit.isCrit, true);
+  assert.equal(h1Crit.petAssist.bonusDamage, Math.round(45 * 1.6));
+
+  mgr.attackBoss({ userId: 'u3', nowMs: 2_006_000, rng: () => 0.5 });
+  const active = mgr.getActiveBoss();
+  active.damageByUser.set('u1', 500);
+  active.damageByUser.set('u3', 200);
+  active.damageByUser.set('u2', 150);
+  active.damageByUser.set('u5', 60); // rank 4 with >= 50 -> beast_fang x2
+  active.damageByUser.set('u4', 30); // rank 5 with < 50 -> no drops
+  active.hp = 10;
+
+  const kill = mgr.attackBoss({ userId: 'u2', nowMs: 2_007_000, rng: () => 0.5 });
+  assert.equal(kill.defeated, true);
+  assert.ok(kill.petAssist && kill.petAssist.bonusDamage >= 8 && kill.petAssist.bonusDamage <= 45);
+
+  const byUser = Object.fromEntries(kill.payouts.map((p) => [p.userId, p]));
+  assert.deepEqual(byUser.u1.petDrops, [
+    { itemId: 'evo_stone', quantity: 1 },
+    { itemId: 'abyss_soul', quantity: 2 },
+    { itemId: 'beast_fang', quantity: 3 }
+  ]);
+  assert.equal(repo.getItemQty('u1', 'evo_stone'), 1);
+  assert.equal(repo.getItemQty('u1', 'abyss_soul'), 2);
+  assert.equal(repo.getItemQty('u1', 'beast_fang'), 3);
+
+  assert.deepEqual(byUser.u3.petDrops, [
+    { itemId: 'abyss_soul', quantity: 1 },
+    { itemId: 'beast_fang', quantity: 2 }
+  ]);
+  assert.deepEqual(byUser.u5.petDrops, [
+    { itemId: 'beast_fang', quantity: 2 }
+  ]);
+  assert.deepEqual(byUser.u4.petDrops, []);
+  assert.equal(byUser.u1.petExp, 0); // MAX_PET_LEVEL capped
+  assert.equal(repo.getPetById('u1', p1).xp, 0);
+  assert.ok(byUser.u2.petExp > 0);
+  assert.ok(repo.getPetById('u2', p2).xp > 0 || repo.getPetById('u2', p2).level > 1);
+
+  const embedJson = buildBossEmbed({ bossState: kill.bossState, ended: true, defeated: true, payouts: kill.payouts }).toJSON();
+  assert.ok(embedJson.description.includes('💎x1'));
+
+  db.close();
+});

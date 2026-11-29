@@ -3,6 +3,42 @@ import { ITEM_MAP } from '../data/items.js';
 import { runInTransaction } from '../db/database.js';
 import { guildStateKey } from '../db/repositories.js';
 import { applyXp } from './fishing.js';
+import { MAX_PET_LEVEL, applyPetXp, computePetStats } from './pet.js';
+
+function computePetBossAssist(repo, user) {
+  if (!user?.active_pet_id || !repo.getPetById) return null;
+  const pet = repo.getPetById(user.user_id, user.active_pet_id);
+  if (!pet) return null;
+  const stats = computePetStats(pet);
+  if (!stats) return null;
+  const rawBonusDamage = Math.min(45, Math.max(8, Math.round(stats.power / 35)));
+  return {
+    petId: pet.id,
+    name: pet.nickname || stats.species.name,
+    emoji: stats.species.emoji,
+    rawBonusDamage
+  };
+}
+
+function getPetDropsForRank(rankIndex, damage) {
+  if (rankIndex === 0) {
+    return [
+      { itemId: 'evo_stone', quantity: 1 },
+      { itemId: 'abyss_soul', quantity: 2 },
+      { itemId: 'beast_fang', quantity: 3 }
+    ];
+  }
+  if (rankIndex <= 2) {
+    return [
+      { itemId: 'abyss_soul', quantity: 1 },
+      { itemId: 'beast_fang', quantity: 2 }
+    ];
+  }
+  if (damage >= 50) {
+    return [{ itemId: 'beast_fang', quantity: 2 }];
+  }
+  return [];
+}
 
 export function createBossManager({ db, repo }) {
   const activeBosses = new Map();
@@ -74,7 +110,7 @@ export function createBossManager({ db, repo }) {
             coins: user.coins + BOSS_CONSOLATION_COINS,
             total_earned: user.total_earned + BOSS_CONSOLATION_COINS
           });
-          results.push({ userId, rank: i + 1, damage, coins: BOSS_CONSOLATION_COINS, xp: 0, chestId: null });
+          results.push({ userId, rank: i + 1, damage, coins: BOSS_CONSOLATION_COINS, xp: 0, chestId: null, petDrops: [], petExp: 0 });
           continue;
         }
 
@@ -90,6 +126,22 @@ export function createBossManager({ db, repo }) {
 
         if (chestId) repo.addItem(userId, chestId, 1);
 
+        const petDrops = getPetDropsForRank(i, damage);
+        for (const drop of petDrops) {
+          repo.addItem(userId, drop.itemId, drop.quantity);
+        }
+
+        let petExp = 0;
+        if (user.active_pet_id && repo.getPetById && repo.updatePet) {
+          const pet = repo.getPetById(userId, user.active_pet_id);
+          if (pet && (pet.level || 1) < MAX_PET_LEVEL) {
+            const gain = 25 + Math.round(snapshot.boss.xpReward * 0.15);
+            const nextPet = applyPetXp(pet, gain);
+            repo.updatePet(userId, pet.id, { level: nextPet.level, xp: nextPet.xp });
+            petExp = gain;
+          }
+        }
+
         repo.updateUser(userId, {
           coins: user.coins + coinsGain,
           total_earned: user.total_earned + coinsGain,
@@ -98,7 +150,7 @@ export function createBossManager({ db, repo }) {
           boss_kills: user.boss_kills + 1
         });
 
-        results.push({ userId, rank: i + 1, damage, coins: coinsGain, xp: snapshot.boss.xpReward, chestId });
+        results.push({ userId, rank: i + 1, damage, coins: coinsGain, xp: snapshot.boss.xpReward, chestId, petDrops, petExp });
       }
 
       return results;
@@ -125,9 +177,19 @@ export function createBossManager({ db, repo }) {
 
     const user = repo.getOrCreateUser(userId, nowMs);
     const rod = ITEM_MAP[user.equipped_rod] || ITEM_MAP.rod_bamboo;
-    const baseDmg = 25 + (rod.tier || 1) * 12 + Math.floor(rng() * 16);
+    const rodDmg = 25 + (rod.tier || 1) * 12 + Math.floor(rng() * 16);
+    const assist = computePetBossAssist(repo, user);
+    const baseDmg = rodDmg + (assist ? assist.rawBonusDamage : 0);
     const isCrit = rng() < 0.20;
     const damage = isCrit ? Math.round(baseDmg * 1.6) : baseDmg;
+    const petAssist = assist
+      ? {
+          petId: assist.petId,
+          name: assist.name,
+          emoji: assist.emoji,
+          bonusDamage: isCrit ? Math.round(assist.rawBonusDamage * 1.6) : assist.rawBonusDamage
+        }
+      : null;
 
     activeBoss.cooldowns.set(userId, nowMs + BOSS_ATTACK_COOLDOWN_MS);
     activeBoss.damageByUser.set(userId, (activeBoss.damageByUser.get(userId) || 0) + damage);
@@ -141,6 +203,7 @@ export function createBossManager({ db, repo }) {
         defeated: true,
         damage,
         isCrit,
+        petAssist,
         hp: 0,
         maxHp: finish.bossState.maxHp,
         boss: finish.bossState.boss,
@@ -154,6 +217,7 @@ export function createBossManager({ db, repo }) {
       defeated: false,
       damage,
       isCrit,
+      petAssist,
       hp: activeBoss.hp,
       maxHp: activeBoss.maxHp,
       boss: activeBoss.boss,

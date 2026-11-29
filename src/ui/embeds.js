@@ -1,6 +1,7 @@
 import { EmbedBuilder } from 'discord.js';
 import { FISH_MAP, RARITIES } from '../data/fish.js';
 import { BAITS, CHESTS, HOOKS, ITEM_MAP, LINES, MATERIALS, RODS } from '../data/items.js';
+import { PET_ITEM_MAP } from '../data/petItems.js';
 import { RECIPES } from '../data/recipes.js';
 import { ZONE_MAP } from '../data/zones.js';
 import { getCoinsPerHour } from '../game/aquarium.js';
@@ -581,7 +582,8 @@ export function buildBossEmbed({ bossState, ended = false, defeated = false, pay
 
   const topLines = payouts.slice(0, 5).map((p) => {
     const chestTxt = p.chestId ? ` + ${ITEM_MAP[p.chestId].emoji} ${ITEM_MAP[p.chestId].name}` : '';
-    return `#${p.rank} <@${p.userId}> — ${formatCoins(p.damage)} ST → **+${formatCoins(p.coins)} xu**${chestTxt}`;
+    const petDropTxt = (p.petDrops || []).map((d) => `${PET_ITEM_MAP[d.itemId]?.emoji || '📦'}x${d.quantity}`).join(' ');
+    return `#${p.rank} <@${p.userId}> — ${formatCoins(p.damage)} ST → **+${formatCoins(p.coins)} xu**${chestTxt}${petDropTxt ? ` + ${petDropTxt}` : ''}`;
   });
 
   return new EmbedBuilder()
