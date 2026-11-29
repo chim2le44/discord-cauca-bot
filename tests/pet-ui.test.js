@@ -69,10 +69,11 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
   };
   const user = { coins: 5000, current_zone: 'ao_lang', unlocked_zones: '["ao_lang"]', active_pet_id: 1, pet_capacity: 6 };
   const stats = { elo: 1150, pvp_wins: 4, pvp_losses: 1, pve_wins: 3, daily_hunts: 2, daily_pve_rewards: 2, daily_pvp_rewards: 1 };
-  const bonuses = { luckBonus: 18, giantBonus: 0.02, cooldownReductionMs: 0, sellBonus: 0.05, aquariumBonus: 0.06, afkSpeedBonusMs: 0, chestBonus: 0 };
+  const bonuses = { luckBonus: 18, giantBonus: 0.02, cooldownReductionMs: 0, sellBonus: 0.05, aquariumBonus: 0.06, afkSpeedBonusMs: 0, chestBonus: 0, weatherMatched: true };
 
   const hubEmbed = buildPetHubEmbed({ username: 'Minh', user, activePet: samplePet, stats, bonuses, petCount: 1 });
   assert.ok(hubEmbed.data.thumbnail.url.includes('pet_dragon_tide.png'));
+  assert.ok(hubEmbed.data.description.includes('Hợp thời tiết ×1.25'));
   assertValidDiscordMessage(
     hubEmbed,
     buildPetHubComponents('u1', true)
@@ -129,11 +130,12 @@ test('pet, hunt, and arena UI builders stay within Discord limits and use expect
   assert.ok(inviteEmbed.data.thumbnail.url.includes('pet_turtle_moss.png'));
   assertValidDiscordMessage(inviteEmbed, buildArenaInviteComponents('inv_1'));
 
-  const fighter = { userId: 'u1', displayName: 'Minh', species: PET_MAP.pet_turtle_moss, nickname: 'Rùa', level: 5, stars: 1, element: 'water', maxHp: 200, hp: 150, rage: 60 };
-  const match = { id: 'm_1', isPve: false, bet: 1000, round: 2, turnExpiresAt: Date.now() + 20_000, p1: fighter, p2: { ...fighter, species: PET_MAP.pet_crab_ember, userId: 'u2', displayName: 'Lan' }, pendingActions: new Map([['u1', 'basic']]), lastLog: ['Hiệp 1'], finished: false };
+  const fighter = { userId: 'u1', displayName: 'Minh', species: PET_MAP.pet_turtle_moss, nickname: 'Rùa', level: 5, stars: 1, element: 'water', maxHp: 200, hp: 150, rage: 60, weatherMatched: true };
+  const match = { id: 'm_1', isPve: false, bet: 1000, round: 2, turnExpiresAt: Date.now() + 20_000, p1: fighter, p2: { ...fighter, species: PET_MAP.pet_crab_ember, userId: 'u2', displayName: 'Lan', weatherMatched: false }, pendingActions: new Map([['u1', 'basic']]), lastLog: ['Hiệp 1'], finished: false };
   const battleRows = buildArenaBattleComponents(match);
   const battleEmbed = buildArenaBattleEmbed({ match });
   assert.ok(battleEmbed.data.thumbnail.url.includes('pet_crab_ember.png'));
+  assert.ok(battleEmbed.data.description.includes('🌦️'));
   assertValidDiscordMessage(battleEmbed, battleRows);
   assert.ok(battleRows[0].components[0].data.custom_id.endsWith(':global'));
 

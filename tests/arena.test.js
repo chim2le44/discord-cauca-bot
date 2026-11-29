@@ -245,5 +245,20 @@ test('arena weather resonance grants +20 starting rage and +5% ATK/DEF when weat
   assert.equal(pve.match.p1.rage, 40);
   arena.cancelMatch(pve.match.id);
 
+  // Without explicit weatherId override, arena reads persisted repo weather
+  repo.setServerState('weather', 'rain');
+  repo.setServerState('weather_next_change_at', String(now + 3_600_000));
+  const invRepo = arena.createPvpInvite({ challengerId: 'u1', opponentId: 'u2', bet: 0, channelId: 'ch1', guildId: 'g_arena', nowMs: now + 200 }).invite;
+  const mRepo = arena.respondPvpInvite({ inviteId: invRepo.id, userId: 'u2', accept: true, nowMs: now + 210 }).match;
+  assert.equal(mRepo.p1.weatherMatched, true);
+  assert.equal(mRepo.p1.rage, 40);
+  assert.equal(mRepo.p2.weatherMatched, false);
+  arena.cancelMatch(mRepo.id);
+
+  const pveRepo = arena.startPveMatch({ userId: 'u1', tier: 'novice', channelId: 'ch1', guildId: 'g_arena', nowMs: now + 300 });
+  assert.equal(pveRepo.match.p1.weatherMatched, true);
+  assert.equal(pveRepo.match.p1.rage, 40);
+  arena.cancelMatch(pveRepo.match.id);
+
   db.close();
 });

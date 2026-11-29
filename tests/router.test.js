@@ -339,3 +339,54 @@ test('handlePrefixMessage stays completely silent in disallowed channels, thread
 
   db.close();
 });
+
+test('boss:attack router reports petAssist in both throttled reply and killing-blow followUp', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const bossManager = createBossManager({ db, repo });
+  repo.getOrCreateUser('u_boss');
+  const petId = repo.addPet('u_boss', { speciesId: 'pet_crab_ember' });
+  repo.updatePet('u_boss', petId, { nickname: 'Cua Chiến' });
+  repo.updateUser('u_boss', { active_pet_id: petId });
+
+  const spawn = bossManager.spawnBoss({ bossId: 'boss_megalodon', channelId: 'ch1', guildId: 'g1' });
+  spawn.bossState.messageId = 'boss_msg_1';
+  spawn.bossState.lastEditAt = Date.now(); // force throttled ephemeral reply branch
+
+  let hitReply = null;
+  await handleComponentInteraction(
+    { db, repo, bossManager },
+    {
+      customId: 'boss:attack:global',
+      user: { id: 'u_boss', username: 'Minh' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      message: { id: 'boss_msg_1' },
+      reply: async (p) => { hitReply = p; }
+    }
+  );
+  assert.equal(hitReply.flags, MessageFlags.Ephemeral);
+  assert.ok(hitReply.content.includes('Cua Chiến'));
+  assert.ok(hitReply.content.includes('phụ công'));
+
+  // Force cooldown clear & 1 HP for killing blow followUp branch
+  spawn.bossState.cooldowns.delete('u_boss');
+  spawn.bossState.hp = 1;
+  let killFollowUp = null;
+  await handleComponentInteraction(
+    { db, repo, bossManager },
+    {
+      customId: 'boss:attack:global',
+      user: { id: 'u_boss', username: 'Minh' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      message: { id: 'boss_msg_1' },
+      update: async (p) => p,
+      followUp: async (p) => { killFollowUp = p; }
+    }
+  );
+  assert.equal(killFollowUp.flags, MessageFlags.Ephemeral);
+  assert.ok(killFollowUp.content.includes('Cua Chiến'));
+  assert.ok(killFollowUp.content.includes('phụ công'));
+  db.close();
+});

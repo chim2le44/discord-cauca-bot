@@ -187,5 +187,28 @@ test('.hd alias maps to help, cleans fields, and gates /admin block by permissio
     reply: async (p) => { ownerReply = p; }
   });
   assert.equal(ownerReply.embeds[0].toJSON().fields.length, 3);
+
+  let noMemberReply = null;
+  await handlePrefixMessage({ db, repo }, {
+    author: { id: 'u_no_member', username: 'X', bot: false },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.hd',
+    reply: async (p) => { noMemberReply = p; }
+  });
+  assert.equal(noMemberReply.embeds[0].toJSON().fields.length, 2);
+
+  let guildAdminReply = null;
+  await handlePrefixMessage(ctx, {
+    author: { id: 'u_mod', username: 'Mod', bot: false },
+    member: { displayName: 'Mod', permissions: { has: (flag) => flag === PermissionFlagsBits.ManageGuild } },
+    guild: { id: 'g1' },
+    guildId: 'g1',
+    channelId: 'ch1',
+    content: '.hd',
+    reply: async (p) => { guildAdminReply = p; }
+  });
+  assert.equal(guildAdminReply.embeds[0].toJSON().fields.length, 3);
   db.close();
 });

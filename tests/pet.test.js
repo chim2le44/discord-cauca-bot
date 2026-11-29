@@ -210,7 +210,7 @@ test('evolution, iv_tonic, crafting, shop, capacity upgrade, and 2-way fishing b
   db.close();
 });
 
-test('getActivePetBonuses applies 1.25x resonance within caps only when weather matches preferredWeather', () => {
+test('getActivePetBonuses applies 1.25x resonance within caps only when weather matches preferredWeather', async () => {
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
   repo.getOrCreateUser('u_w');
@@ -245,5 +245,61 @@ test('getActivePetBonuses applies 1.25x resonance within caps only when weather 
   assert.ok(cappedMatched.luckBonus <= 45);
   assert.ok(cappedMatched.sellBonus <= 0.10);
   assert.ok(cappedMatched.aquariumBonus <= 0.18);
+
+  // Verify remaining 4 caps (giantBonus, cooldownReductionMs, afkSpeedBonusMs, chestBonus) under matched weather
+  const pAbyss = repo.addPet('u_w', { speciesId: 'pet_eel_abyss' }); // storm: cd, afkSpeed
+  repo.updatePet('u_w', pAbyss, { level: MAX_PET_LEVEL, stars: 3 });
+  setActivePet({ db, repo, userId: 'u_w', petId: pAbyss });
+  const stormMatched = getActivePetBonuses(repo, 'u_w', 'storm');
+  assert.equal(stormMatched.weatherMatched, true);
+  assert.ok(stormMatched.cooldownReductionMs <= 400);
+  assert.ok(stormMatched.afkSpeedBonusMs <= 10_000);
+
+  const pKraken = repo.addPet('u_w', { speciesId: 'pet_kraken_abyss' }); // blood_moon: giantBonus, chestBonus
+  repo.updatePet('u_w', pKraken, { level: MAX_PET_LEVEL, stars: 3 });
+  setActivePet({ db, repo, userId: 'u_w', petId: pKraken });
+  const bloodMatched = getActivePetBonuses(repo, 'u_w', 'blood_moon');
+  assert.equal(bloodMatched.weatherMatched, true);
+  assert.ok(bloodMatched.giantBonus <= 0.06);
+  assert.ok(bloodMatched.chestBonus <= 0.25);
+
+  // Integration with persisted server weather across fishing, economy, aquarium, and AFK
+  const { getSellEstimate } = await import('../src/game/economy.js');
+  const { claimAquariumCoins } = await import('../src/game/aquarium.js');
+  const { startAfk, settleAfk } = await import('../src/game/afk.js');
+  const now = 1_700_000_000_000;
+  repo.setServerState('weather', 'sunny');
+  repo.setServerState('weather_next_change_at', String(now + 3_600_000));
+  setActivePet({ db, repo, userId: 'u_w', petId: pCrab }); // sunny: sellBonus 0.025 (vs 0.02), luck 6 (vs 5)
+  repo.addFish('u_w', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 1000 });
+  const estMatched = getSellEstimate({ db, repo, userId: 'u_w', guildId: 'g_int', nowMs: now });
+  assert.equal(estMatched.multiplier, Number((1 + 0.10 + 0.025).toFixed(2)));
+  const sellRes = sellFish({ db, repo, userId: 'u_w', scope: 'all', guildId: 'g_int', nowMs: now });
+  assert.equal(sellRes.multiplier, estMatched.multiplier);
+
+  const castMatched = castRod({ db, repo, userId: 'u_w', guildId: 'g_int', nowMs: now, rng: () => 0.1 });
+  assert.equal(castMatched.totalLuck, 6);
+
+  // Switch to rain for pet_turtle_moss -> aquariumBonus 0.02 -> 0.025, AFK uses server weather
+  const pTurtle = repo.addPet('u_w', { speciesId: 'pet_turtle_moss' });
+  setActivePet({ db, repo, userId: 'u_w', petId: pTurtle });
+  repo.setServerState('weather', 'rain');
+  repo.setServerState('weather_next_change_at', String(now + 3_600_000));
+  const aqFish = repo.addFish('u_w', { fishId: 'ca_koi_hoang_kim', rarity: 'legendary', weight: 5, price: 1000 });
+  db.prepare('UPDATE inventory_fish SET in_aquarium = 1 WHERE id = ?').run(aqFish);
+  repo.updateUser('u_w', { aquarium_last_claim_at: now - 3_600_000 });
+  const aqSum = getAquariumSummary(repo, 'u_w', now, 'g_int');
+  assert.equal(aqSum.ratePerHour, Math.round(120 * 1.025));
+  const aqClaim = claimAquariumCoins({ db, repo, userId: 'u_w', guildId: 'g_int', nowMs: now });
+  assert.equal(aqClaim.claimedCoins, 123);
+
+  const afkStart = startAfk({ db, repo, userId: 'u_w', guildId: 'g_int', nowMs: now });
+  assert.equal(afkStart.ok, true);
+  assert.equal(afkStart.session.total_luck, 25); // 20 rain + 5 matched turtle luck
+  const afkSum = getAfkSummary(repo, 'u_w', 'g_int', now + 600_000);
+  assert.equal(afkSum.totalLuck, 25);
+  const afkSettle = settleAfk({ db, repo, userId: 'u_w', guildId: 'g_int', keepRunning: false, nowMs: now + 600_000, rng: () => 0.99 });
+  assert.equal(afkSettle.ok, true);
+
   db.close();
 });
