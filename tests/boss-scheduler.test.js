@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MessageFlags } from 'discord.js';
 import { initDatabase } from '../src/db/database.js';
 import { createRepositories, guildStateKey } from '../src/db/repositories.js';
 import { createBossManager } from '../src/game/boss.js';
 import { AFK_MAX_DURATION_MS, startAfk } from '../src/game/afk.js';
 import { AFK_REFRESH_INTERVAL_MS, startSchedulers } from '../src/schedulers/loops.js';
+import { THEME } from '../src/ui/theme.js';
+import { inspectV2Components } from '../src/ui/v2.js';
+import { spawnBossAndSend } from '../src/commands/slash/admin.js';
 
 test('boss attack enforces 4s cooldown, prevents double-kill payout, and grants top rewards', () => {
   const db = initDatabase(':memory:');
@@ -205,7 +209,7 @@ test('scheduler does not overwrite or clear newer AFK message if user navigates 
 
 test('boss attack includes capped active pet assist without stamina cost, and boss defeat grants pet EXP and drops', async () => {
   const { MAX_PET_LEVEL } = await import('../src/game/pet.js');
-  const { buildBossEmbed } = await import('../src/ui/embeds.js');
+  const { buildBossView, buildGoldenHourSpotlightView } = await import('../src/ui/embeds.js');
   const db = initDatabase(':memory:');
   const repo = createRepositories(db);
 
@@ -285,8 +289,43 @@ test('boss attack includes capped active pet assist without stamina cost, and bo
   assert.ok(byUser.u2.petExp > 0);
   assert.ok(repo.getPetById('u2', p2).xp > 0 || repo.getPetById('u2', p2).level > 1);
 
-  const embedJson = buildBossEmbed({ bossState: kill.bossState, ended: true, defeated: true, payouts: kill.payouts }).toJSON();
-  assert.ok(embedJson.description.includes('💎x1'));
+  const bossActive = buildBossView({ bossState: active });
+  assert.equal(Boolean(bossActive.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal(bossActive.components[0].data.accent_color, THEME.danger);
+  assert.equal(inspectV2Components(bossActive.components).actionRows[0].components[0].disabled, false);
+
+  const bossDefeated = buildBossView({ bossState: kill.bossState, ended: true, defeated: true, payouts: kill.payouts });
+  assert.equal(Boolean(bossDefeated.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal(bossDefeated.components[0].data.accent_color, THEME.emerald);
+  const defeatedStats = inspectV2Components(bossDefeated.components);
+  assert.ok(defeatedStats.componentCount <= 40);
+  assert.ok(defeatedStats.textContents.join('\n').includes('💎x1'));
+  assert.equal(defeatedStats.actionRows[0].components[0].disabled, true);
+
+  const bossEscaped = buildBossView({ bossState: kill.bossState, ended: true, defeated: false, payouts: [] });
+  assert.equal(bossEscaped.components[0].data.accent_color, THEME.muted);
+  assert.equal(inspectV2Components(bossEscaped.components).actionRows[0].components[0].disabled, true);
+
+  const goldenAuto = buildGoldenHourSpotlightView({ minutes: 20, isAuto: true });
+  assert.equal(Boolean(goldenAuto.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal(goldenAuto.components[0].data.accent_color, THEME.goldenHour);
+  const goldenStats = inspectV2Components(goldenAuto.components);
+  assert.ok(goldenStats.componentCount <= 40);
+  assert.ok(goldenStats.textContents.join('\n').includes('20 phút'));
+
+  let sentBossPayload = null;
+  const sendRes = await spawnBossAndSend({
+    bossManager: mgr,
+    bossId: 'boss_kraken',
+    guildId: 'g_v2_test',
+    channel: {
+      id: 'ch_v2',
+      send: async (p) => { sentBossPayload = p; return { id: 'm_boss_v2' }; }
+    }
+  });
+  assert.equal(sendRes.ok, true);
+  assert.equal(Boolean(sentBossPayload.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('embeds' in sentBossPayload && sentBossPayload.embeds !== undefined, false);
 
   db.close();
 });

@@ -1,4 +1,3 @@
-import { EmbedBuilder } from 'discord.js';
 import { FISH_MAP, RARITIES } from '../data/fish.js';
 import { BAITS, CHESTS, HOOKS, ITEM_MAP, LINES, MATERIALS, RODS } from '../data/items.js';
 import { PET_ITEM_MAP } from '../data/petItems.js';
@@ -14,6 +13,7 @@ import {
   buildAfkComponents,
   buildAquariumComponents,
   buildBagComponents,
+  buildBossComponents,
   buildChestNavComponents,
   buildChestOpenButton,
   buildCraftComponents,
@@ -747,21 +747,25 @@ export function buildStatusView({ uptimeMs, memoryMb, guildCount, userCount, fis
   return v2Payload({ components: [c] });
 }
 
-export function buildBossEmbed({ bossState, ended = false, defeated = false, payouts = [] }) {
+export function buildBossView({ bossState, ended = false, defeated = false, payouts = [] }) {
   const { boss, hp, maxHp, expiresAt } = bossState;
   const bar = renderProgressBar(hp, maxHp, 16);
 
   if (!ended) {
     const secLeft = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
-    return new EmbedBuilder()
-      .setColor(THEME.danger)
-      .setTitle(`🚨 Boss Server · ${boss.emoji} ${boss.name}`)
-      .setDescription([
-        boss.description,
-        `❤️ **Máu Boss:** \`[${bar}]\` **${formatCoins(hp)}/${formatCoins(maxHp)} HP**`,
-        `⏱️ Còn lại: **${formatRemaining(secLeft * 1000)}**  •  👥 Tham chiến: **${bossState.damageByUser.size}**`
-      ].join('\n\n'))
-      .setFooter({ text: 'Bấm nút bên dưới để hợp lực kéo Boss (4s hồi chiêu/người)!' });
+    const c = card(THEME.danger, [
+      text(`## 🚨 Boss Server · ${boss.emoji} ${boss.name}`),
+      subtext(boss.description),
+      sep(),
+      text([
+        `❤️ **Máu Boss:** \`${bar}\` **${formatCoins(hp)}/${formatCoins(maxHp)} HP**`,
+        `⏱️ Còn lại: **${formatRemaining(secLeft * 1000)}** · 👥 Tham chiến: **${bossState.damageByUser.size}**`
+      ].join('\n')),
+      subtext('Bấm nút bên dưới để hợp lực kéo Boss (4s hồi chiêu/người)!'),
+      sep(),
+      ...buildBossComponents(false)
+    ]);
+    return v2Payload({ components: [c] });
   }
 
   const topLines = payouts.slice(0, 5).map((p) => {
@@ -770,11 +774,25 @@ export function buildBossEmbed({ bossState, ended = false, defeated = false, pay
     return `#${p.rank} <@${p.userId}> — ${formatCoins(p.damage)} ST → **+${formatCoins(p.coins)} xu**${chestTxt}${petDropTxt ? ` + ${petDropTxt}` : ''}`;
   });
 
-  return new EmbedBuilder()
-    .setColor(defeated ? THEME.emerald : THEME.muted)
-    .setTitle(defeated ? `🎉 Đã Hạ Gục · ${boss.emoji} ${boss.name}` : `💨 Boss Đã Trốn Thoát · ${boss.emoji} ${boss.name}`)
-    .setDescription(topLines.length > 0 ? topLines.join('\n') : '*Không có ai tham chiến trong đợt này.*')
-    .setFooter({ text: defeated ? 'Phần thưởng đã được gửi vào túi đồ của người tham chiến' : 'Người tham chiến vẫn nhận được xu an ủi' });
+  const c = card(defeated ? THEME.emerald : THEME.muted, [
+    text(defeated ? `## 🎉 Đã Hạ Gục · ${boss.emoji} ${boss.name}` : `## 💨 Boss Đã Trốn Thoát · ${boss.emoji} ${boss.name}`),
+    sep(),
+    text(topLines.length > 0 ? topLines.join('\n') : '*Không có ai tham chiến trong đợt này.*'),
+    subtext(defeated ? 'Phần thưởng đã được gửi vào túi đồ của người tham chiến' : 'Người tham chiến vẫn nhận được xu an ủi'),
+    sep(),
+    ...buildBossComponents(true)
+  ]);
+  return v2Payload({ components: [c] });
+}
+
+export function buildGoldenHourSpotlightView({ minutes, isAuto = false }) {
+  const c = card(THEME.goldenHour, [
+    text(isAuto ? '## ✨ GIỜ VÀNG BẤT NGỜ!' : '## ✨ GIỜ VÀNG BẮT ĐẦU!'),
+    sep(),
+    text(`Trong **${minutes} phút** tới: **×2 May Mắn** (tối thiểu +50) & **+25% giá bán cá**!`),
+    subtext('Hãy quăng cần ngay tại bến câu để săn cá hiếm!')
+  ]);
+  return v2Payload({ components: [c] });
 }
 
 export function buildHelpView({ isAdmin = false } = {}) {

@@ -15,8 +15,7 @@ import { handlePrefixMessage } from './commands/prefix/index.js';
 import { handleComponentInteraction } from './interactions/router.js';
 import { migrateLegacyAllowedChannels } from './interactions/guards.js';
 import { buildAfkView, toUpdatePayload } from './interactions/views.js';
-import { buildBossComponents } from './ui/components.js';
-import { buildBossEmbed } from './ui/embeds.js';
+import { buildBossView, buildGoldenHourSpotlightView } from './ui/embeds.js';
 
 function main() {
   const env = loadEnv();
@@ -89,7 +88,7 @@ function main() {
     onGoldenHourStart: async ({ channelId, minutes }) => {
       const ch = await client.channels.fetch(channelId).catch(() => null);
       if (ch?.send) {
-        await ch.send(`✨ **GIỜ VÀNG BẤT NGỜ!** Trong **${minutes} phút** tới: **x2 May Mắn** (tối thiểu +50) & **+25% giá bán cá**!`).catch(() => {});
+        await ch.send(buildGoldenHourSpotlightView({ minutes, isAuto: true })).catch(() => {});
       }
     },
     onBossSpawn: async (bossState) => {
@@ -98,10 +97,7 @@ function main() {
         bossManager.clearBoss(bossState.guildId);
         return false;
       }
-      const msg = await ch.send({
-        embeds: [buildBossEmbed({ bossState })],
-        components: buildBossComponents(false)
-      }).catch(() => null);
+      const msg = await ch.send(buildBossView({ bossState })).catch(() => null);
       if (!msg) {
         bossManager.clearBoss(bossState.guildId);
         return false;
@@ -114,10 +110,7 @@ function main() {
       if (ch && bossState.messageId) {
         const msg = await ch.messages.fetch(bossState.messageId).catch(() => null);
         if (msg?.edit) {
-          await msg.edit({
-            embeds: [buildBossEmbed({ bossState, ended: true, defeated: false, payouts })],
-            components: buildBossComponents(true)
-          }).catch(() => {});
+          await msg.edit(toUpdatePayload(buildBossView({ bossState, ended: true, defeated: false, payouts }))).catch(() => {});
         }
       }
     },

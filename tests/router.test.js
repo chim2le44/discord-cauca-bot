@@ -389,9 +389,30 @@ test('boss:attack router reports petAssist in both throttled reply and killing-b
   assert.ok(hitReply.content.includes('Cua Chiến'));
   assert.ok(hitReply.content.includes('phụ công'));
 
+  // Force cooldown clear & non-throttled update branch
+  spawn.bossState.cooldowns.delete('u_boss');
+  spawn.bossState.lastEditAt = 0;
+  let editUpdate = null;
+  await handleComponentInteraction(
+    { db, repo, bossManager },
+    {
+      customId: 'boss:attack:global',
+      user: { id: 'u_boss', username: 'Minh' },
+      channelId: 'ch1',
+      guildId: 'g1',
+      message: { id: 'boss_msg_1', edit: async () => {} },
+      update: async (p) => { editUpdate = p; }
+    }
+  );
+  assert.equal(Boolean(editUpdate.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('content' in editUpdate && editUpdate.content !== undefined, false);
+  assert.equal('embeds' in editUpdate && editUpdate.embeds !== undefined, false);
+  assert.equal(inspectV2Components(editUpdate.components).actionRows[0].components[0].disabled, false);
+
   // Force cooldown clear & 1 HP for killing blow followUp branch
   spawn.bossState.cooldowns.delete('u_boss');
   spawn.bossState.hp = 1;
+  let killUpdate = null;
   let killFollowUp = null;
   await handleComponentInteraction(
     { db, repo, bossManager },
@@ -401,10 +422,14 @@ test('boss:attack router reports petAssist in both throttled reply and killing-b
       channelId: 'ch1',
       guildId: 'g1',
       message: { id: 'boss_msg_1' },
-      update: async (p) => p,
+      update: async (p) => { killUpdate = p; return p; },
       followUp: async (p) => { killFollowUp = p; }
     }
   );
+  assert.equal(Boolean(killUpdate.flags & MessageFlags.IsComponentsV2), true);
+  assert.equal('content' in killUpdate && killUpdate.content !== undefined, false);
+  assert.equal('embeds' in killUpdate && killUpdate.embeds !== undefined, false);
+  assert.equal(inspectV2Components(killUpdate.components).actionRows[0].components[0].disabled, true);
   assert.equal(killFollowUp.flags, MessageFlags.Ephemeral);
   assert.ok(killFollowUp.content.includes('Cua Chiến'));
   assert.ok(killFollowUp.content.includes('phụ công'));

@@ -8,9 +8,8 @@ import { buyShopItem, equipItem, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY, sellFi
 import { finalizeCatch } from '../game/fishing.js';
 import { advanceQuests, claimCompletedQuests, claimDaily } from '../game/quests.js';
 import { equipTitle, evaluateAndUnlockTitles } from '../game/titles.js';
-import { buildBossComponents } from '../ui/components.js';
 import {
-  buildBossEmbed,
+  buildBossView,
   buildCatchResultView,
   buildMinigameView,
   buildSellReceiptView,
@@ -346,10 +345,9 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
       return interaction.reply({ content: `⏱️ Chờ **${(res.remainingMs / 1000).toFixed(1)}s** rồi kéo tiếp!`, flags: MessageFlags.Ephemeral });
     }
     if (res.reason === 'expired' && res.timeoutResult) {
-      await interaction.update({
-        embeds: [buildBossEmbed({ bossState: res.timeoutResult.bossState, ended: true, defeated: false, payouts: res.timeoutResult.payouts })],
-        components: buildBossComponents(true)
-      });
+      await interaction.update(
+        toUpdatePayload(buildBossView({ bossState: res.timeoutResult.bossState, ended: true, defeated: false, payouts: res.timeoutResult.payouts }))
+      );
       return;
     }
     return interaction.reply({ content: '💨 Trận Boss này đã kết thúc rồi!', flags: MessageFlags.Ephemeral });
@@ -363,10 +361,9 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
     for (const p of res.payouts) {
       evaluateAndUnlockTitles(ctx.db, ctx.repo, p.userId);
     }
-    await interaction.update({
-      embeds: [buildBossEmbed({ bossState: res.bossState, ended: true, defeated: true, payouts: res.payouts })],
-      components: buildBossComponents(true)
-    });
+    await interaction.update(
+      toUpdatePayload(buildBossView({ bossState: res.bossState, ended: true, defeated: true, payouts: res.payouts }))
+    );
     return interaction.followUp({
       content: `⚔️ Bạn tung đòn quyết định gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''} hạ gục Boss!${assistLine}`,
       flags: MessageFlags.Ephemeral
@@ -377,10 +374,7 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
   const lastEdit = res.bossState.lastEditAt || 0;
   if (nowMs - lastEdit >= 1500 && interaction.message?.edit) {
     res.bossState.lastEditAt = nowMs;
-    await interaction.update({
-      embeds: [buildBossEmbed({ bossState: res.bossState })],
-      components: buildBossComponents(false)
-    });
+    await interaction.update(toUpdatePayload(buildBossView({ bossState: res.bossState })));
   } else {
     await interaction.reply({
       content: `⚔️ Bạn gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''}! (Boss còn **${formatCoins(res.hp)} HP**)${assistLine}`,

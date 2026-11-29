@@ -8,8 +8,7 @@ import { backupDatabase, runInTransaction } from '../../db/database.js';
 import { guildStateKey } from '../../db/repositories.js';
 import { getWeatherState, activateGoldenHour } from '../../game/weather.js';
 import { getAllowedChannels, isAdminMember, isBotOwner } from '../../interactions/guards.js';
-import { buildBossComponents } from '../../ui/components.js';
-import { buildBossEmbed, buildStatusView, formatCoins } from '../../ui/embeds.js';
+import { buildBossView, buildGoldenHourSpotlightView, buildStatusView, formatCoins } from '../../ui/embeds.js';
 import { withEphemeral } from '../../ui/v2.js';
 
 const MAX_DISCORD_UPLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);
@@ -41,10 +40,7 @@ export async function spawnBossAndSend({ bossManager, bossId, channel, guildId =
     return { ok: false, reason: 'boss_active' };
   }
   try {
-    const msg = await channel.send({
-      embeds: [buildBossEmbed({ bossState: spawn.bossState })],
-      components: buildBossComponents(false)
-    });
+    const msg = await channel.send(buildBossView({ bossState: spawn.bossState }));
     spawn.bossState.messageId = msg?.id || null;
     return { ok: true, bossState: spawn.bossState };
   } catch (err) {
@@ -194,7 +190,7 @@ export async function execute(ctx, interaction) {
     repo.logAdminAction({ adminId: interaction.user.id, action: 'golden_hour', detail: `${minutes} phút | guild:${guildId}` });
     const eventChannelId = repo.getServerState(guildStateKey(guildId, 'event_channel_id'), '') || interaction.channelId;
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
-    await targetChannel.send(`✨ **GIỜ VÀNG BẮT ĐẦU!** Trong **${minutes} phút** tới: **x2 May Mắn** (tối thiểu +50) & **+25% giá bán cá**!`).catch(() => {});
+    await targetChannel.send(buildGoldenHourSpotlightView({ minutes, isAuto: false })).catch(() => {});
     return interaction.reply({ content: `✅ Đã bật Giờ Vàng trong **${minutes} phút** cho server này.`, flags: MessageFlags.Ephemeral });
   }
 
