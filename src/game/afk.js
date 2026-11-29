@@ -223,7 +223,7 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
     const hasLuckCharm = activeBuffs.some((b) => b.buff_id === 'buff_luck');
     const hasSpeedBuff = activeBuffs.some((b) => b.buff_id === 'buff_speed');
     const weatherState = getWeatherState(repo, nowMs, effectiveGuildId);
-    const petBonuses = getActivePetBonuses(repo, userId);
+    const petBonuses = getActivePetBonuses(repo, userId, weatherState.weather.id);
 
     const liveIntervalMs = getAfkIntervalMs(rod, hasSpeedBuff, petBonuses.afkSpeedBonusMs);
     const liveTotalLuck = computeTotalLuck({
