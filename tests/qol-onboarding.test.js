@@ -19,6 +19,7 @@ import {
   buildTitleView
 } from '../src/interactions/views.js';
 import { extractOwnerId } from '../src/interactions/guards.js';
+import { handleComponentInteraction } from '../src/interactions/router.js';
 import { inspectV2Components } from '../src/ui/v2.js';
 
 function assertValidV2Payload(payload) {
@@ -290,6 +291,137 @@ test('Task 4: Components V2 UI builders emit valid payloads, new controls, and r
 
   db.close();
 });
+
+test('Task 5: router handles bag filters/sorts/legacy, sell:tier, aq:autofill, and chest:openall', async () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const ctx = { db, repo };
+  repo.getOrCreateUser('u_rt');
+
+  const fCommon = repo.addFish('u_rt', { fishId: 'ca_ro', rarity: 'common', weight: 0.4, price: 30, isGiant: false, locked: false });
+  const fRare = repo.addFish('u_rt', { fishId: 'ca_ngu', rarity: 'rare', weight: 7.0, price: 450, isGiant: false, locked: false });
+  const fMythic = repo.addFish('u_rt', { fishId: 'ca_rong', rarity: 'mythic', weight: 40.0, price: 5000, isGiant: true, locked: false });
+
+  // bag:filter:pd:u_rt -> value 'unl'
+  let bagUpdated = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:filter:pd:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: ['unl'],
+    update: async (p) => { bagUpdated = p; }
+  });
+  let bagStats = assertValidV2Payload(bagUpdated);
+  assert.ok(bagStats.customIds.includes('bag:prev:unl:pd:1:u_rt'));
+
+  // bag:sort:unl:u_rt -> value 'pa'
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:sort:unl:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: ['pa'],
+    update: async (p) => { bagUpdated = p; }
+  });
+  bagStats = assertValidV2Payload(bagUpdated);
+  assert.ok(bagStats.customIds.includes('bag:next:unl:pa:1:u_rt'));
+
+  // bag:lock:unl:pa:1:u_rt toggles lock and preserves unl + pa
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:lock:unl:pa:1:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: [String(fMythic)],
+    update: async (p) => { bagUpdated = p; }
+  });
+  assert.equal(repo.getFishById('u_rt', fMythic).locked, 1);
+  assert.ok(assertValidV2Payload(bagUpdated).customIds.includes('bag:prev:unl:pa:1:u_rt'));
+
+  // Legacy 4-part bag:prev:2:u_rt and bag:lock:1:u_rt
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:prev:2:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    update: async (p) => { bagUpdated = p; }
+  });
+  assert.ok(assertValidV2Payload(bagUpdated).customIds.includes('bag:prev:all:new:1:u_rt'));
+
+  await handleComponentInteraction(ctx, {
+    customId: 'bag:lock:1:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: [String(fCommon)],
+    update: async (p) => { bagUpdated = p; }
+  });
+  assert.equal(repo.getFishById('u_rt', fCommon).locked, 1);
+  repo.toggleFishLock('u_rt', fCommon); // unlock again
+  repo.toggleFishLock('u_rt', fMythic); // unlock again
+
+  // sell:tier rejects mythic ephemerally
+  let sellRejected = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'sell:tier:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: ['mythic'],
+    reply: async (p) => { sellRejected = p; }
+  });
+  assert.equal(sellRejected.flags, MessageFlags.Ephemeral);
+  assert.ok(repo.getFishById('u_rt', fMythic));
+
+  // sell:tier sells rare cleanly
+  let sellUpdated = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'sell:tier:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    values: ['rare'],
+    update: async (p) => { sellUpdated = p; }
+  });
+  assertValidV2Payload(sellUpdated);
+  assert.equal(repo.getFishById('u_rt', fRare), null);
+  assert.ok(repo.getFishById('u_rt', fCommon));
+
+  // aq:autofill fills remaining slots
+  let aqUpdated = null;
+  let aqFollow = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'aq:autofill:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    update: async (p) => { aqUpdated = p; },
+    followUp: async (p) => { aqFollow = p; }
+  });
+  assertValidV2Payload(aqUpdated);
+  assert.equal(aqFollow.flags, MessageFlags.Ephemeral);
+  assert.ok(aqFollow.content.includes('2'));
+
+  // chest:openall opens all chests and advances open_chest quest
+  const todayVn = getVnDateString(new Date());
+  db.prepare(`
+    INSERT INTO user_quests (user_id, quest_date, quest_type, target_meta, progress, target, reward_coins, reward_xp, claimed)
+    VALUES ('u_rt', ?, 'open_chest', '{}', 0, 5, 450, 100, 0)
+  `).run(todayVn);
+  repo.addItem('u_rt', 'wood_chest', 2);
+  repo.addItem('u_rt', 'silver_chest', 1);
+
+  let chestUpdated = null;
+  let chestFollow = null;
+  await handleComponentInteraction(ctx, {
+    customId: 'chest:openall:u_rt',
+    user: { id: 'u_rt', username: 'Minh' },
+    channelId: 'ch1',
+    update: async (p) => { chestUpdated = p; },
+    followUp: async (p) => { chestFollow = p; }
+  });
+  assertValidV2Payload(chestUpdated);
+  assert.equal(chestFollow.flags, MessageFlags.Ephemeral);
+  assert.ok(chestFollow.content.includes('3'));
+  const questRow = db.prepare("SELECT progress FROM user_quests WHERE user_id = 'u_rt' AND quest_type = 'open_chest'").get();
+  assert.equal(questRow.progress, 3);
+
+  db.close();
+});
+
 
 
 

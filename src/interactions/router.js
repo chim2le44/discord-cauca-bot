@@ -1,9 +1,9 @@
 import { MessageFlags } from 'discord.js';
 import { FISH_MAP } from '../data/fish.js';
 import { ITEM_MAP } from '../data/items.js';
-import { addFishToAquarium, claimAquariumCoins, removeFishFromAquarium } from '../game/aquarium.js';
+import { addFishToAquarium, autoFillAquarium, claimAquariumCoins, removeFishFromAquarium } from '../game/aquarium.js';
 import { settleAfk, startAfk } from '../game/afk.js';
-import { craftRecipe, openChest } from '../game/crafting.js';
+import { craftRecipe, openAllChests, openChest } from '../game/crafting.js';
 import { buyShopItem, equipItem, MAX_AQUARIUM_CAPACITY, MAX_BAG_CAPACITY, sellFish, switchOrUnlockZone, toggleLockFish, upgradeAquarium, upgradeBag } from '../game/economy.js';
 import { finalizeCatch } from '../game/fishing.js';
 import { advanceQuests, claimCompletedQuests, claimDaily } from '../game/quests.js';
@@ -119,19 +119,40 @@ async function handleMinigame({ ctx, interaction, action, userId, username }) {
   }
 }
 
+const ALLOWED_SELL_TIER_SCOPES = new Set(['common', 'uncommon', 'rare', 'epic']);
+
 async function handleBag({ ctx, interaction, action, parts, userId, username }) {
-  const page = Number(parts[2]) || 1;
-  if (action === 'prev') return updateInPlace(interaction, buildBagView(ctx, userId, username, page - 1));
-  if (action === 'next') return updateInPlace(interaction, buildBagView(ctx, userId, username, page + 1));
+  if (action === 'filter') {
+    const sort = parts[2] || 'new';
+    const filter = interaction.values?.[0] || 'all';
+    return updateInPlace(interaction, buildBagView(ctx, userId, username, 1, filter, sort));
+  }
+  if (action === 'sort') {
+    const filter = parts[2] || 'all';
+    const sort = interaction.values?.[0] || 'new';
+    return updateInPlace(interaction, buildBagView(ctx, userId, username, 1, filter, sort));
+  }
+
+  const isLegacy = parts.length === 4;
+  const filter = isLegacy ? 'all' : (parts[2] || 'all');
+  const sort = isLegacy ? 'new' : (parts[3] || 'new');
+  const page = Number(isLegacy ? parts[2] : parts[4]) || 1;
+
+  if (action === 'prev') return updateInPlace(interaction, buildBagView(ctx, userId, username, page - 1, filter, sort));
+  if (action === 'next') return updateInPlace(interaction, buildBagView(ctx, userId, username, page + 1, filter, sort));
   if (action === 'lock') {
     const rowId = Number(interaction.values[0]);
     toggleLockFish({ db: ctx.db, repo: ctx.repo, userId, fishRowId: rowId });
-    return updateInPlace(interaction, buildBagView(ctx, userId, username, page));
+    return updateInPlace(interaction, buildBagView(ctx, userId, username, page, filter, sort));
   }
 }
 
 async function handleSell({ ctx, interaction, action, userId, guildId }) {
-  const res = sellFish({ db: ctx.db, repo: ctx.repo, userId, scope: action, guildId });
+  const scope = action === 'tier' ? interaction.values?.[0] : action;
+  if (action === 'tier' && !ALLOWED_SELL_TIER_SCOPES.has(scope)) {
+    return interaction.reply({ content: '⚠️ Bậc cá bán nhanh không hợp lệ.', flags: MessageFlags.Ephemeral });
+  }
+  const res = sellFish({ db: ctx.db, repo: ctx.repo, userId, scope, guildId });
   if (res.soldCount === 0) {
     return interaction.reply({ content: '📦 Không có cá phù hợp để bán (cá khóa 🔒 & cá trong bể 🐠 được giữ lại).', flags: MessageFlags.Ephemeral });
   }
@@ -213,6 +234,16 @@ async function handleAquarium({ ctx, interaction, action, userId, username, guil
       flags: MessageFlags.Ephemeral
     });
   }
+  if (action === 'autofill') {
+    const res = autoFillAquarium({ db: ctx.db, repo: ctx.repo, userId, guildId });
+    await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
+    const msg = res.ok
+      ? `✨ Đã xếp **${res.addedCount}** con cá xịn nhất vào ô trống! Sản lượng mới: **+${formatCoins(res.totalRatePerHour)} xu/giờ**.`
+      : res.reason === 'aquarium_full'
+        ? '⚠️ Bể cá đã đầy ô rồi!'
+        : '🎒 Giỏ cá hiện chưa có cá để xếp vào bể.';
+    return interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral });
+  }
   if (action === 'rm') {
     const res = removeFishFromAquarium({ db: ctx.db, repo: ctx.repo, userId, fishRowId: Number(interaction.values[0]), guildId });
     await updateInPlace(interaction, buildAquariumView(ctx, userId, username, guildId));
@@ -228,6 +259,21 @@ async function handleAquarium({ ctx, interaction, action, userId, username, guil
 }
 
 async function handleChest({ ctx, interaction, action, parts, userId, username }) {
+  if (action === 'openall') {
+    const res = openAllChests({ db: ctx.db, repo: ctx.repo, userId });
+    if (!res.ok) {
+      return interaction.reply({ content: '📦 Bạn không có rương nào để mở!', flags: MessageFlags.Ephemeral });
+    }
+    advanceQuests(ctx.db, userId, { type: 'chest', amount: res.totalOpened }, new Date(), ctx.repo);
+    evaluateAndUnlockTitles(ctx.db, ctx.repo, userId);
+    const loot = res.itemsAwarded.map((it) => `${it.item.emoji} ${it.item.name} x${it.quantity}`).join(', ');
+    const remainNote = res.remainingTotal > 0 ? ` *(Còn ${res.remainingTotal} rương — bấm tiếp để mở nốt)*` : '';
+    await updateInPlace(interaction, buildChestView(ctx, userId, username));
+    return interaction.followUp({
+      content: `🎁 Đã mở **${res.totalOpened}** rương: **+${formatCoins(res.totalCoins)} xu** và ${loot}!${remainNote}`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
   if (action !== 'open') return;
   const chestId = parts[2];
   const res = openChest({ db: ctx.db, repo: ctx.repo, userId, chestId });
