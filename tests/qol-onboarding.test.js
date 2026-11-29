@@ -5,6 +5,8 @@ import { createRepositories } from '../src/db/repositories.js';
 import { autoFillAquarium, addFishToAquarium, getCoinsPerHour } from '../src/game/aquarium.js';
 import { openAllChests } from '../src/game/crafting.js';
 import { getSellEstimatesByTier } from '../src/game/economy.js';
+import { getDashboardHint, getProfileReminders } from '../src/game/hints.js';
+import { getVnDateString } from '../src/game/weather.js';
 
 test('Task 1: repo bag filter/sort whitelist and getSellEstimatesByTier', () => {
   const db = initDatabase(':memory:');
@@ -121,4 +123,64 @@ test('Task 2: openAllChests opens atomically, handles 0 chests, and enforces max
 
   db.close();
 });
+
+test('Task 3: getDashboardHint priority order and read-only getProfileReminders', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const nowMs = Date.UTC(2026, 10, 29, 5, 0, 0);
+  const todayVn = getVnDateString(new Date(nowMs));
+
+  const newbie = repo.getOrCreateUser('u_hint', nowMs);
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: newbie, bagCount: 0, nowMs }), /Tân thủ/);
+
+  // Near-full bag overrides quest/zone hints
+  const caughtUser = repo.updateUser('u_hint', { total_caught: 5, level: 4, coins: 2000, last_daily_date: todayVn });
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: caughtUser, bagCount: 146, nowMs }), /sắp đầy/);
+
+  // Unclaimed completed quest overrides zone unlock
+  db.prepare(`
+    INSERT INTO user_quests (user_id, quest_date, quest_type, target_meta, progress, target, reward_coins, reward_xp, claimed)
+    VALUES ('u_hint', ?, 'catch_any', '{}', 15, 15, 350, 80, 0)
+  `).run(todayVn);
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: caughtUser, bagCount: 10, nowMs }), /Nhiệm vụ/);
+
+  // Mark quest claimed -> zone unlock takes priority (level 4, coins 2000 -> Sông Lớn)
+  db.prepare('UPDATE user_quests SET claimed = 1 WHERE user_id = ?').run('u_hint');
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: caughtUser, bagCount: 10, nowMs }), /Sông Lớn/);
+
+  // Unlock song_lon, keep coins 1000 -> affordable rod (rod_fiberglass = 800 xu)
+  const unlockedUser = repo.updateUser('u_hint', { unlocked_zones: '["ao_lang","song_lon"]', coins: 1000 });
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: unlockedUser, bagCount: 10, nowMs }), /Cần Sợi Thủy Tinh/);
+
+  // Low level milestone (< 4, not enough for song_lon or rod)
+  const lv2 = repo.updateUser('u_hint', { level: 2, coins: 100, unlocked_zones: '["ao_lang"]', equipped_rod: 'rod_bamboo' });
+  assert.match(getDashboardHint({ db, repo, userId: 'u_hint', user: lv2, bagCount: 10, nowMs }), /Mục tiêu tiếp/);
+
+  // Settled veteran -> null
+  const vet = repo.updateUser('u_hint', { level: 12, coins: 100, last_daily_date: todayVn, equipped_rod: 'rod_carbon' });
+  assert.equal(getDashboardHint({ db, repo, userId: 'u_hint', user: vet, bagCount: 10, nowMs }), null);
+
+  // getProfileReminders must remain read-only (0 rows added to user_quests)
+  repo.getOrCreateUser('u_rem', nowMs);
+  const uRem = repo.updateUser('u_rem', { level: 4, coins: 2000 });
+  repo.addItem('u_rem', 'wood_chest', 2);
+  const rem = getProfileReminders({
+    db,
+    repo,
+    userId: 'u_rem',
+    user: uRem,
+    aquariumSummary: { totalClaimable: 120 },
+    nowMs
+  });
+  assert.equal(rem.pendingQuestOrDailyCount, 1);
+  assert.ok(rem.items.some((s) => s.includes('điểm danh')));
+  assert.ok(rem.items.some((s) => s.includes('2 rương')));
+  assert.ok(rem.items.some((s) => s.includes('120 xu')));
+  assert.ok(rem.items.some((s) => s.includes('Sông Lớn')));
+  const questRowCount = db.prepare('SELECT COUNT(*) AS cnt FROM user_quests WHERE user_id = ?').get('u_rem').cnt;
+  assert.equal(questRowCount, 0);
+
+  db.close();
+});
+
 
