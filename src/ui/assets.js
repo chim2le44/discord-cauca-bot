@@ -81,11 +81,6 @@ export function createAssetAttachment(name) {
   };
 }
 
-export function getAssetFiles(name, envObj = process.env) {
-  if (getAssetBaseUrl(envObj)) return [];
-  return [createAssetAttachment(name).attachment];
-}
-
 export function getUniqueAssetFiles(...args) {
   let names = args;
   let envObj = process.env;

@@ -2,19 +2,22 @@ import 'dotenv/config';
 import path from 'node:path';
 import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags, Options } from 'discord.js';
 import { loadEnv } from './config/env.js';
-import { acquireProcessLock, initDatabase } from './db/database.js';
-import { createRepositories } from './db/repositories.js';
+import { acquireProcessLock, initDatabase, runInTransaction } from './db/database.js';
+import { createRepositories, guildStateKey } from './db/repositories.js';
 import { createMinigameManager } from './game/minigame.js';
 import { createBossManager } from './game/boss.js';
 import { createHuntManager } from './game/hunt.js';
 import { createArenaManager } from './game/arena.js';
+import { createCasinoManager } from './game/casino.js';
 import { rotateWeatherIfDue } from './game/weather.js';
 import { startSchedulers } from './schedulers/loops.js';
 import { handleSlashCommand, SLASH_COMMANDS } from './commands/slash/index.js';
 import { handlePrefixMessage } from './commands/prefix/index.js';
 import { handleComponentInteraction } from './interactions/router.js';
-import { migrateLegacyAllowedChannels } from './interactions/guards.js';
+import { createCasinoController } from './interactions/casinoRouter.js';
+import { canUsePrefixInChannel, migrateLegacyAllowedChannels } from './interactions/guards.js';
 import { buildAfkView, toUpdatePayload } from './interactions/views.js';
+import { defaultAsyncCasinoMediaRenderer } from './ui/casinoMedia.js';
 import { buildBossView, buildGoldenHourSpotlightView } from './ui/embeds.js';
 
 function main() {
@@ -28,6 +31,7 @@ function main() {
   const bossManager = createBossManager({ db, repo });
   const huntManager = createHuntManager({ db, repo });
   const arenaManager = createArenaManager({ db, repo });
+  const casinoManager = createCasinoManager({ db, repo, runInTransaction, guildStateKey });
   const isUserBusy = (uid) =>
     minigameManager.hasActiveSession(uid)
     || huntManager.hasActiveHunt(uid)
@@ -39,6 +43,7 @@ function main() {
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent
     ],
+    allowedMentions: { parse: [] },
     makeCache: Options.cacheWithLimits({
       MessageManager: 0,
       ReactionManager: 0,
@@ -55,6 +60,13 @@ function main() {
         keepOverLimit: (member) => member.id === member.client.user?.id
       }
     })
+  });
+
+  const casinoController = createCasinoController({
+    casinoManager,
+    repo,
+    client,
+    canUsePrefixInChannel
   });
 
   const backupDir = env.dbPath === ':memory:' ? 'data/backups' : path.join(path.dirname(env.dbPath), 'backups');
@@ -77,7 +89,7 @@ function main() {
     }
   }
 
-  const ctx = { db, repo, minigameManager, bossManager, huntManager, arenaManager, isUserBusy, backupDir, ownerIds, resolveOwners, startedAt: Date.now() };
+  const ctx = { db, repo, minigameManager, bossManager, huntManager, arenaManager, casinoManager, casinoController, isUserBusy, backupDir, ownerIds, resolveOwners, startedAt: Date.now() };
 
   const schedulers = startSchedulers({
     client,
@@ -188,6 +200,9 @@ function main() {
     await syncSlashCommands(readyClient).catch((err) => {
       console.error('[Deploy Warning] Lỗi đồng bộ lệnh "/":', err.message);
     });
+    await casinoController.reconcileOnReady().catch((err) => {
+      console.error('[Casino Reconcile Error]', err.message);
+    });
   });
 
   client.on(Events.GuildCreate, async (guild) => {
@@ -237,6 +252,8 @@ function main() {
     shuttingDown = true;
     console.log('🛑 Đang tắt bot an toàn...');
     schedulers.stop();
+    casinoController.stop();
+    await defaultAsyncCasinoMediaRenderer.terminate().catch(() => {});
     await Promise.race([
       Promise.resolve(client.destroy()).catch(() => {}),
       new Promise((resolve) => setTimeout(resolve, 3000))

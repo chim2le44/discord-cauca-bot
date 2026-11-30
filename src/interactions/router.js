@@ -396,12 +396,12 @@ async function handleBoss({ ctx, interaction, action, userId, guildId }) {
     : '';
 
   if (res.defeated) {
-    for (const p of res.payouts) {
-      evaluateAndUnlockTitles(ctx.db, ctx.repo, p.userId);
-    }
     await interaction.update(
       toUpdatePayload(buildBossView({ bossState: res.bossState, ended: true, defeated: true, payouts: res.payouts }))
     );
+    for (const p of res.payouts) {
+      evaluateAndUnlockTitles(ctx.db, ctx.repo, p.userId);
+    }
     return interaction.followUp({
       content: `⚔️ Bạn tung đòn quyết định gây **${res.damage}** sát thương${res.isCrit ? ' 💥 CHÍ MẠNG' : ''} hạ gục Boss!${assistLine}`,
       flags: MessageFlags.Ephemeral
@@ -529,6 +529,10 @@ export async function handleComponentInteraction(ctx, interaction) {
   const ns = parts[0];
   const action = parts[1];
   const guildId = interaction.guildId || '';
+
+  if (ns === 'casino') {
+    return ctx.casinoController?.handleComponentInteraction(interaction);
+  }
 
   if (ns !== 'boss' && !isChannelAllowed(ctx.repo, interaction.channelId, guildId)) {
     return interaction.reply({

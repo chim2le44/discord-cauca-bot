@@ -381,3 +381,54 @@ test('AFK panel renders live Discord timestamps, tracks messageId, and detaches 
 
   db.close();
 });
+
+test('getAfkSummary and settleAfk apply active pet sellBonus and giantBonus and accumulate dex count', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const t0 = 1_700_000_000_000;
+
+  repo.getOrCreateUser('u_pet_afk', t0);
+  repo.updateUser('u_pet_afk', { bag_capacity: 0 });
+  const dragonId = repo.addPet('u_pet_afk', { speciesId: 'pet_dragon_tide', ivHp: 10, ivAtk: 10, ivDef: 10, ivSpd: 10, caughtAt: t0 });
+  repo.updateUser('u_pet_afk', { active_pet_id: dragonId });
+  repo.setServerState('weather', 'sunny');
+  repo.setServerState('weather_next_change_at', String(t0 + 3_600_000));
+
+  startAfk({ db, repo, userId: 'u_pet_afk', guildId: 'g_pet', nowMs: t0 });
+  const summary = getAfkSummary(repo, 'u_pet_afk', 'g_pet', t0 + 540_000);
+  // sunny sellBonus=0.10 + dragon sellBonus=0.05 => 1.15
+  assert.equal(summary.sellMultiplier, 1.15);
+
+  const settled = settleAfk({
+    db,
+    repo,
+    userId: 'u_pet_afk',
+    guildId: 'g_pet',
+    keepRunning: false,
+    nowMs: t0 + 540_000,
+    rng: () => 0.1
+  });
+  assert.equal(settled.ok, true);
+  assert.equal(settled.totalCaught, 3);
+  assert.equal(settled.sellMultiplier, 1.15);
+  const totalDexCount = repo.listUserDex('u_pet_afk').reduce((s, d) => s + d.count, 0);
+  assert.equal(totalDexCount, 3);
+
+  // giantBonus lowers threshold from 0.90: rng=0.91 -> r = 0.91^1.35 (~0.8803) triggers giant with pet_kraken_abyss (0.035)
+  repo.getOrCreateUser('u_giant_afk', t0);
+  const krakenId = repo.addPet('u_giant_afk', { speciesId: 'pet_kraken_abyss', ivHp: 10, ivAtk: 10, ivDef: 10, ivSpd: 10, caughtAt: t0 });
+  repo.updateUser('u_giant_afk', { active_pet_id: krakenId });
+  startAfk({ db, repo, userId: 'u_giant_afk', guildId: 'g_pet', nowMs: t0 });
+  const giantSettled = settleAfk({
+    db,
+    repo,
+    userId: 'u_giant_afk',
+    guildId: 'g_pet',
+    keepRunning: false,
+    nowMs: t0 + 180_000,
+    rng: () => 0.91
+  });
+  assert.equal(giantSettled.bestCatch.isGiant, true);
+
+  db.close();
+});

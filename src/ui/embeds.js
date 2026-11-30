@@ -840,13 +840,20 @@ export function buildHelpView({ isAdmin = false } = {}) {
       '`/pet` · `.pet` — Đội Pet, Cho ăn, Tiến hóa, Đấu PvE, Chế đồ',
       '`.san` — Chuẩn bị đi săn Thủy Thú',
       '`/dau @ai [xu]` · `.dau @ai [xu]` — Thách đấu Pet 1v1 PvP (cược tối đa 50k)'
+    ].join('\n')),
+    sep(),
+    text([
+      '**🎲 Minigame Giải Trí (Dùng chung Xu)**',
+      '`.tx [tai|xiu|so <1-6>|tong <4-17>] [xu]` — Mở / cược Tài Xỉu (có Nổ Hũ Bộ Ba)',
+      '`.bc [<bau|cua|tom|ca|ga|nai> <xu>]` — Mở / cược Bầu Cua',
+      '`.sc` — Soi cầu 20 phiên Tài Xỉu · `.mc` — Xem xu & tiền đang treo'
     ].join('\n'))
   ];
 
   if (isAdmin) {
     items.push(
       sep(),
-      text('**🛠️ Quản Trị (`/admin`)**\n`kenh-cau` · `kenh-sukien` · `goi-boss` · `gio-vang` · `trang-thai` *(+ `thuong` · `backup` cho Chủ bot)*')
+      text('**🛠️ Quản Trị (`/admin`)**\n`kenh-cau` · `kenh-game` · `huy-ban` · `hu-tx` · `kenh-sukien` · `goi-boss` · `gio-vang` · `trang-thai` *(+ `thuong` · `backup` cho Chủ bot)*')
     );
   }
 

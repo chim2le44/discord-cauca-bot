@@ -65,6 +65,7 @@ export function parsePrefixCommand(content) {
 
 export async function handlePrefixMessage(ctx, message) {
   if (!message || message.author?.bot || !message.guild) return false;
+  if (await ctx.casinoController?.handlePrefixMessage(message)) return true;
   const parsed = parsePrefixCommand(message.content);
   if (!parsed) return false;
 

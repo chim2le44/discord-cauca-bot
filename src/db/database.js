@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as sqlite from 'node:sqlite';
+import { initCasinoSchema } from '../game/casino.js';
 
 const { DatabaseSync } = sqlite;
 const sqliteBackup = typeof sqlite.backup === 'function' ? sqlite.backup : null;
@@ -206,6 +207,7 @@ export function initDatabase(dbPath = 'data/cauca.db') {
       db.exec(`ALTER TABLE users ADD COLUMN ${col} ${def}`);
     }
   }
+  initCasinoSchema(db);
   return db;
 }
 

@@ -589,9 +589,8 @@ export function createArenaManager({ db, repo }) {
       let fee = 0;
 
       if (!isDraw && match.bet > 0) {
-        const uWin = repo.getUser(winner.userId);
         const uLose = repo.getUser(loser.userId);
-        if (uWin.coins >= match.bet && uLose.coins >= match.bet) {
+        if (uLose && uLose.coins >= match.bet) {
           const loseRes = db.prepare('UPDATE users SET coins = coins - ? WHERE user_id = ? AND coins >= ?')
             .run(match.bet, loser.userId, match.bet);
           if (loseRes.changes === 1) {

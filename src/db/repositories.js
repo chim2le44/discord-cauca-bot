@@ -93,9 +93,9 @@ export function createRepositories(db) {
   const getActiveBuffsStmt = db.prepare('SELECT buff_id, expires_at FROM user_buffs WHERE user_id = ? AND expires_at > ?');
   const recordDexCatchStmt = db.prepare(`
     INSERT INTO user_dex (user_id, fish_id, count, max_weight, first_caught_at)
-    VALUES (?, ?, 1, ?, ?)
+    VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, fish_id) DO UPDATE SET
-      count = count + 1,
+      count = count + excluded.count,
       max_weight = MAX(max_weight, excluded.max_weight)
   `);
   const listUserDexStmt = db.prepare('SELECT * FROM user_dex WHERE user_id = ?');
@@ -276,8 +276,8 @@ export function createRepositories(db) {
     return getActiveBuffsStmt.all(userId, nowMs);
   }
 
-  function recordDexCatch(userId, fishId, weight, nowMs = Date.now()) {
-    recordDexCatchStmt.run(userId, fishId, weight, nowMs);
+  function recordDexCatch(userId, fishId, weight, nowMs = Date.now(), count = 1) {
+    recordDexCatchStmt.run(userId, fishId, count, weight, nowMs);
   }
 
   function listUserDex(userId) {

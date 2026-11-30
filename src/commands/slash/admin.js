@@ -7,6 +7,8 @@ import { BOSSES } from '../../data/bosses.js';
 import { backupDatabase, runInTransaction } from '../../db/database.js';
 import { guildStateKey } from '../../db/repositories.js';
 import { getWeatherState, activateGoldenHour } from '../../game/weather.js';
+import { TX_JACKPOT_CAP } from '../../game/casino.js';
+import { getGameChannels } from '../../interactions/casinoRouter.js';
 import { getAllowedChannels, isAdminMember, isBotOwner } from '../../interactions/guards.js';
 import { buildBossView, buildGoldenHourSpotlightView, buildStatusView, formatCoins } from '../../ui/embeds.js';
 import { withEphemeral } from '../../ui/v2.js';
@@ -34,6 +36,9 @@ export function handleAdminReward({ db, repo, adminId, targetUserId, amount, rea
 }
 
 export async function spawnBossAndSend({ bossManager, bossId, channel, guildId = '' }) {
+  if (!channel?.send) {
+    return { ok: false, reason: 'send_failed' };
+  }
   const gId = guildId || channel?.guildId || '';
   const spawn = bossManager.spawnBoss({ bossId, channelId: channel.id, guildId: gId });
   if (!spawn.ok) {
@@ -113,6 +118,73 @@ export const data = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub.setName('backup').setDescription('[Chủ bot] Tạo và tải bản sao lưu dữ liệu SQLite ngay lập tức')
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName('kenh-game')
+      .setDescription('Quản lý kênh riêng cho minigame Tài Xỉu (.tx) / Bầu Cua (.bc)')
+      .addStringOption((opt) =>
+        opt
+          .setName('tro_choi')
+          .setDescription('Minigame áp dụng')
+          .setRequired(true)
+          .addChoices(
+            { name: 'Tài Xỉu (.tx)', value: 'tx' },
+            { name: 'Bầu Cua (.bc)', value: 'bc' }
+          )
+      )
+      .addStringOption((opt) =>
+        opt
+          .setName('hanh_dong')
+          .setDescription('Thao tác')
+          .setRequired(true)
+          .addChoices(
+            { name: 'Thêm kênh', value: 'them' },
+            { name: 'Xóa kênh', value: 'xoa' },
+            { name: 'Xem danh sách', value: 'danhsach' },
+            { name: 'Dùng theo kênh chung server', value: 'xoa-het' }
+          )
+      )
+      .addChannelOption((opt) =>
+        opt.setName('kenh').setDescription('Kênh áp dụng').addChannelTypes(ChannelType.GuildText)
+      )
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName('huy-ban')
+      .setDescription('Hủy bàn Tài Xỉu / Bầu Cua đang mở tại kênh và hoàn 100% xu cược')
+      .addStringOption((opt) =>
+        opt
+          .setName('tro_choi')
+          .setDescription('Minigame cần hủy bàn')
+          .setRequired(true)
+          .addChoices(
+            { name: 'Tài Xỉu (.tx)', value: 'tx' },
+            { name: 'Bầu Cua (.bc)', value: 'bc' }
+          )
+      )
+      .addChannelOption((opt) =>
+        opt.setName('kenh').setDescription('Kênh chứa bàn (mặc định kênh hiện tại)').addChannelTypes(ChannelType.GuildText)
+      )
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName('hu-tx')
+      .setDescription('Xem hoặc [Chủ bot] bơm / đặt lại Quỹ Hũ Tài Xỉu của server')
+      .addStringOption((opt) =>
+        opt
+          .setName('hanh_dong')
+          .setDescription('Thao tác')
+          .setRequired(true)
+          .addChoices(
+            { name: 'Xem Quỹ Hũ', value: 'xem' },
+            { name: '[Chủ bot] Bơm thêm xu vào Hũ', value: 'bom' },
+            { name: '[Chủ bot] Đặt lại mức xu Hũ', value: 'dat-lai' }
+          )
+      )
+      .addIntegerOption((opt) =>
+        opt.setName('so_xu').setDescription(`Số xu (0 - ${TX_JACKPOT_CAP})`).setMinValue(0).setMaxValue(TX_JACKPOT_CAP)
+      )
   );
 
 export async function execute(ctx, interaction) {
@@ -150,16 +222,17 @@ export async function execute(ctx, interaction) {
       repo.logAdminAction({ adminId: interaction.user.id, action: 'clear_channels', detail: `guild:${guildId}` });
       return interaction.reply({ content: '✅ Đã mở khóa tất cả kênh trong server này.', flags: MessageFlags.Ephemeral });
     }
+    const targetId = channel?.id || interaction.channelId;
     if (action === 'them') {
-      const next = [...new Set([...current, channel.id])];
+      const next = [...new Set([...current, targetId])];
       repo.setJsonState(allowedKey, next);
-      repo.logAdminAction({ adminId: interaction.user.id, action: 'add_channel', targetId: channel.id, detail: `guild:${guildId}` });
-      return interaction.reply({ content: `✅ Đã thêm <#${channel.id}> vào danh sách kênh câu cá của server này.`, flags: MessageFlags.Ephemeral });
+      repo.logAdminAction({ adminId: interaction.user.id, action: 'add_channel', targetId, detail: `guild:${guildId}` });
+      return interaction.reply({ content: `✅ Đã thêm <#${targetId}> vào danh sách kênh câu cá của server này.`, flags: MessageFlags.Ephemeral });
     }
-    const next = current.filter((id) => id !== channel.id);
+    const next = current.filter((id) => id !== targetId);
     repo.setJsonState(allowedKey, next);
-    repo.logAdminAction({ adminId: interaction.user.id, action: 'remove_channel', targetId: channel.id, detail: `guild:${guildId}` });
-    return interaction.reply({ content: `✅ Đã xóa <#${channel.id}> khỏi danh sách kênh câu của server này.`, flags: MessageFlags.Ephemeral });
+    repo.logAdminAction({ adminId: interaction.user.id, action: 'remove_channel', targetId, detail: `guild:${guildId}` });
+    return interaction.reply({ content: `✅ Đã xóa <#${targetId}> khỏi danh sách kênh câu của server này.`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'kenh-sukien') {
@@ -173,15 +246,16 @@ export async function execute(ctx, interaction) {
     const bossId = interaction.options.getString('loai');
     const eventChannelId = repo.getServerState(guildStateKey(guildId, 'event_channel_id'), '') || interaction.channelId;
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
+    const targetId = targetChannel?.id || eventChannelId;
     const res = await spawnBossAndSend({ bossManager, bossId, channel: targetChannel, guildId });
     if (!res.ok) {
       const errMsg = res.reason === 'boss_active'
         ? '⚠️ Server này hiện đã có một Boss khác đang chiến đấu rồi!'
-        : `❌ Không thể gửi thông báo Boss vào <#${targetChannel.id}>. Hãy kiểm tra quyền gửi tin nhắn/đính kèm của bot!`;
+        : `❌ Không thể gửi thông báo Boss vào <#${targetId}>. Hãy kiểm tra quyền gửi tin nhắn/đính kèm của bot!`;
       return interaction.reply({ content: errMsg, flags: MessageFlags.Ephemeral });
     }
     repo.logAdminAction({ adminId: interaction.user.id, action: 'spawn_boss', detail: `${res.bossState.boss.id} | guild:${guildId}` });
-    return interaction.reply({ content: `✅ Đã triệu hồi **${res.bossState.boss.name}** tại <#${targetChannel.id}>!`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: `✅ Đã triệu hồi **${res.bossState.boss.name}** tại <#${targetId}>!`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'gio-vang') {
@@ -190,7 +264,9 @@ export async function execute(ctx, interaction) {
     repo.logAdminAction({ adminId: interaction.user.id, action: 'golden_hour', detail: `${minutes} phút | guild:${guildId}` });
     const eventChannelId = repo.getServerState(guildStateKey(guildId, 'event_channel_id'), '') || interaction.channelId;
     const targetChannel = await interaction.client.channels.fetch(eventChannelId).catch(() => interaction.channel);
-    await targetChannel.send(buildGoldenHourSpotlightView({ minutes, isAuto: false })).catch(() => {});
+    if (targetChannel?.send) {
+      await targetChannel.send(buildGoldenHourSpotlightView({ minutes, isAuto: false })).catch(() => {});
+    }
     return interaction.reply({ content: `✅ Đã bật Giờ Vàng trong **${minutes} phút** cho server này.`, flags: MessageFlags.Ephemeral });
   }
 
@@ -240,6 +316,106 @@ export async function execute(ctx, interaction) {
     }
     const attachment = new AttachmentBuilder(gzBuffer, { name: `${path.basename(filePath)}.gz` });
     return interaction.editReply({ content: '💾 Đây là bản sao lưu dữ liệu mới nhất (nén `.db.gz`):', files: [attachment] });
+  }
+
+  if (sub === 'kenh-game') {
+    const game = interaction.options.getString('tro_choi', true);
+    const action = interaction.options.getString('hanh_dong', true);
+    const channel = interaction.options.getChannel('kenh') || interaction.channel;
+    const key = guildStateKey(guildId, `game_channels:${game}`);
+    const current = getGameChannels(repo, game, guildId);
+    const gameLabel = game === 'tx' ? 'Tài Xỉu' : 'Bầu Cua';
+
+    if (action === 'danhsach') {
+      const text = current.length === 0
+        ? `🌐 **${gameLabel}** đang dùng chung cấu hình kênh của server.`
+        : `📍 Kênh riêng cho **${gameLabel}** tại server này:\n${current.map((id) => `• <#${id}>`).join('\n')}`;
+      return interaction.reply({ content: text, flags: MessageFlags.Ephemeral });
+    }
+    if (action === 'xoa-het') {
+      repo.setJsonState(key, []);
+      repo.logAdminAction({ adminId: interaction.user.id, action: 'clear_game_channels', detail: `${game} | guild:${guildId}` });
+      return interaction.reply({ content: `✅ Đã đưa **${gameLabel}** về dùng kênh chung của server.`, flags: MessageFlags.Ephemeral });
+    }
+    const targetId = channel?.id || interaction.channelId;
+    const next = action === 'them'
+      ? [...new Set([...current, targetId])]
+      : current.filter((id) => id !== targetId);
+    repo.setJsonState(key, next);
+    repo.logAdminAction({
+      adminId: interaction.user.id,
+      action: action === 'them' ? 'add_game_channel' : 'remove_game_channel',
+      targetId,
+      detail: `${game} | guild:${guildId}`
+    });
+    return interaction.reply({
+      content: `✅ Đã ${action === 'them' ? 'thêm' : 'xóa'} <#${targetId}> cho **${gameLabel}**.`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (sub === 'huy-ban') {
+    if (!ctx.casinoManager || !ctx.casinoController) {
+      return interaction.reply({ content: '⚠️ Hệ thống minigame chưa được khởi tạo.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const game = interaction.options.getString('tro_choi', true);
+    const optChannel = interaction.options.getChannel('kenh');
+    const targetChannelId = optChannel?.id || interaction.channelId;
+    const targetChannel = optChannel
+      || interaction.channel
+      || (await interaction.client?.channels?.fetch?.(targetChannelId).catch(() => null));
+    const gameLabel = game === 'tx' ? 'Tài Xỉu' : 'Bầu Cua';
+    const res = ctx.casinoManager.refundChannelRound(targetChannelId, game, 'admin_cancelled');
+    if (!res.ok) {
+      return interaction.editReply({
+        content: `⚠️ Không có bàn **${gameLabel}** nào đang mở hoặc khui bát tại <#${targetChannelId}>.`
+      });
+    }
+    await ctx.casinoController.flushFinalTable(res.round.id, targetChannel, res);
+    repo.logAdminAction({
+      adminId: interaction.user.id,
+      action: 'casino_cancel_round',
+      targetId: String(res.round.id),
+      detail: `${game} | ch:${targetChannelId} | pot:${res.round.total_pot} | guild:${guildId}`
+    });
+    return interaction.editReply({
+      content: `✅ Đã hủy bàn **${gameLabel} #${res.round.id}** tại <#${targetChannelId}> và hoàn **100%** (${formatCoins(res.round.total_pot)} xu) cho người chơi.`
+    });
+  }
+
+  if (sub === 'hu-tx') {
+    if (!ctx.casinoManager) {
+      return interaction.reply({ content: '⚠️ Hệ thống minigame chưa được khởi tạo.', flags: MessageFlags.Ephemeral });
+    }
+    const action = interaction.options.getString('hanh_dong', true);
+    const currentPool = ctx.casinoManager.getJackpotPool(guildId);
+    if (action === 'xem') {
+      return interaction.reply({
+        content: `💰 Quỹ Hũ Tài Xỉu hiện tại của server: **${formatCoins(currentPool)} / ${formatCoins(TX_JACKPOT_CAP)} xu**.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+    if (!(await ensureOwner())) {
+      return interaction.reply({ content: '🔒 Chỉ **Chủ bot** mới được phép bơm hoặc đặt lại Quỹ Hũ Tài Xỉu.', flags: MessageFlags.Ephemeral });
+    }
+    const amount = interaction.options.getInteger('so_xu');
+    if (!Number.isInteger(amount)) {
+      return interaction.reply({ content: '⚠️ Vui lòng nhập `so_xu` hợp lệ.', flags: MessageFlags.Ephemeral });
+    }
+    const nextPool = action === 'bom'
+      ? ctx.casinoManager.setJackpotPool(guildId, currentPool + amount)
+      : ctx.casinoManager.setJackpotPool(guildId, amount);
+    repo.logAdminAction({
+      adminId: interaction.user.id,
+      action: action === 'bom' ? 'casino_jackpot_add' : 'casino_jackpot_set',
+      targetId: guildId,
+      detail: `${currentPool} -> ${nextPool}`
+    });
+    return interaction.reply({
+      content: `✅ Đã cập nhật Quỹ Hũ Tài Xỉu: **${formatCoins(currentPool)}** → **${formatCoins(nextPool)} / ${formatCoins(TX_JACKPOT_CAP)} xu**.`,
+      flags: MessageFlags.Ephemeral
+    });
   }
 
   return interaction.reply({ content: 'Lệnh quản trị không hợp lệ.', flags: MessageFlags.Ephemeral });

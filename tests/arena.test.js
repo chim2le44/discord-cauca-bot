@@ -262,3 +262,27 @@ test('arena weather resonance grants +20 starting rage and +5% ATK/DEF when weat
 
   db.close();
 });
+
+test('PvP bet still settles when winner spends own coins mid-match and loser still covers bet', () => {
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const arena = createArenaManager({ db, repo });
+  const now = 1_700_000_000_000;
+
+  seedFighter(db, repo, 'u_win', 'pet_dragon_tide', 5000, now);
+  seedFighter(db, repo, 'u_lose', 'pet_turtle_moss', 5000, now);
+
+  const inv = arena.createPvpInvite({ challengerId: 'u_win', opponentId: 'u_lose', bet: 2000, channelId: 'ch1', nowMs: now }).invite;
+  const m = arena.respondPvpInvite({ inviteId: inv.id, userId: 'u_lose', accept: true, nowMs: now + 10 }).match;
+  // Winner spends their own coins below bet mid-match, loser still has 5000
+  repo.updateUser('u_win', { coins: 100 });
+
+  const fin = arena.submitAction({ matchId: m.id, userId: 'u_lose', action: 'forfeit', nowMs: now + 20 });
+  assert.equal(fin.status, 'finished');
+  assert.equal(fin.settlement.betSettled, true);
+  assert.equal(fin.settlement.betCanceled, false);
+  assert.equal(repo.getUser('u_lose').coins, 3000);
+  assert.equal(repo.getUser('u_win').coins, 100 + fin.settlement.netWinCoins + fin.settlement.winnerBonusCoins);
+
+  db.close();
+});

@@ -22,8 +22,8 @@ export function computeAfkRarityWeights(totalLuck) {
   };
 }
 
-function computeSellMultiplier(weatherState) {
-  return Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0)).toFixed(2));
+function computeSellMultiplier(weatherState, petSellBonus = 0) {
+  return Number((1 + (weatherState.weather.sellBonus || 0) + (weatherState.isGoldenHour ? 0.25 : 0) + (petSellBonus || 0)).toFixed(2));
 }
 
 function getAfkFishPool(zoneId, weatherId) {
@@ -42,11 +42,13 @@ function pickAfkRarity(weights, rng) {
   return 'common';
 }
 
-function pickAfkFish(pool, targetRarity, rng) {
+function pickAfkFish(pool, targetRarity, rng, poolByRarity = null) {
   const startIdx = AFK_RARITY_KEYS.indexOf(targetRarity);
   for (let i = startIdx; i >= 0; i -= 1) {
-    const candidates = pool.filter((f) => f.rarity === AFK_RARITY_KEYS[i]);
-    if (candidates.length > 0) {
+    const candidates = poolByRarity
+      ? poolByRarity.get(AFK_RARITY_KEYS[i])
+      : pool.filter((f) => f.rarity === AFK_RARITY_KEYS[i]);
+    if (candidates && candidates.length > 0) {
       return candidates[Math.floor(rng() * candidates.length)];
     }
   }
@@ -112,7 +114,7 @@ export function getAfkSummary(repo, userId, guildId = '', nowMs = Date.now()) {
   const catchesPerHour = Number((3600_000 / intervalMs).toFixed(1));
   const totalLuck = isActive && session.total_luck >= 0 ? session.total_luck : liveTotalLuck;
   const weightBonus = (line.weightBonus || 0) + (hook.weightBonus || 0) + (weatherState.weather.weightBonus || 0);
-  const sellMultiplier = computeSellMultiplier(weatherState);
+  const sellMultiplier = computeSellMultiplier(weatherState, petBonuses.sellBonus);
 
   const weights = computeAfkRarityWeights(totalLuck);
   const { avgPrice, avgXp } = estimatePerCatch({ zoneId, weatherState, weights, weightBonus });
@@ -240,7 +242,7 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
     const cappedElapsedMs = Math.min(AFK_MAX_DURATION_MS, elapsedMs);
     const isCapped = elapsedMs >= AFK_MAX_DURATION_MS;
     const pendingCatches = Math.floor(cappedElapsedMs / intervalMs);
-    const sellMultiplier = computeSellMultiplier(weatherState);
+    const sellMultiplier = computeSellMultiplier(weatherState, petBonuses.sellBonus);
 
     if (keepRunning && pendingCatches === 0) {
       return {
@@ -274,6 +276,9 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
     const weights = computeAfkRarityWeights(totalLuck);
     const weightBonus = (line.weightBonus || 0) + (hook.weightBonus || 0) + (weatherState.weather.weightBonus || 0);
     const pool = getAfkFishPool(session.zone_id, weatherState.weather.id);
+    const poolByRarity = new Map(AFK_RARITY_KEYS.map((key) => [key, pool.filter((f) => f.rarity === key)]));
+    const giantThreshold = Math.max(0.84, 0.90 - (petBonuses.giantBonus || 0));
+    const dexUpdates = new Map();
 
     let bagCount = repo.countBagFish(userId, 0);
     let storedCount = 0;
@@ -286,13 +291,19 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
 
     for (let i = 0; i < pendingCatches; i += 1) {
       const rarity = pickAfkRarity(weights, rng);
-      const fish = pickAfkFish(pool, rarity, rng);
+      const fish = pickAfkFish(pool, rarity, rng, poolByRarity);
       const r = Math.min(1, Math.max(0, Math.pow(rng(), 1.35) + weightBonus));
       const weight = Number((fish.minKg + r * (fish.maxKg - fish.minKg)).toFixed(2));
-      const isGiant = r >= 0.90;
+      const isGiant = r >= giantThreshold;
       const price = Math.max(1, Math.round(fish.basePrice * (0.7 + 0.6 * r) * (isGiant ? 1.35 : 1)));
 
-      repo.recordDexCatch(userId, fish.id, weight, nowMs);
+      const dexEntry = dexUpdates.get(fish.id);
+      if (dexEntry) {
+        dexEntry.count += 1;
+        if (weight > dexEntry.maxWeight) dexEntry.maxWeight = weight;
+      } else {
+        dexUpdates.set(fish.id, { count: 1, maxWeight: weight });
+      }
 
       if (bagCount < user.bag_capacity) {
         repo.addFish(userId, {
@@ -321,6 +332,10 @@ export function settleAfk({ db, repo, userId, guildId = '', keepRunning = false,
         heaviestWeight = weight;
         heaviestFishId = fish.id;
       }
+    }
+
+    for (const [fishId, entry] of dexUpdates) {
+      repo.recordDexCatch(userId, fishId, entry.maxWeight, nowMs, entry.count);
     }
 
     const autoSoldCoins = Math.round(autoSoldBase * sellMultiplier);

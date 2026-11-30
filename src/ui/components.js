@@ -313,22 +313,6 @@ export function buildChestNavComponents(ownerId, totalChests = 0) {
   ];
 }
 
-export function buildChestComponents(ownerId, counts) {
-  return [
-    new ActionRowBuilder().addComponents(
-      CHESTS.map((c) =>
-        new ButtonBuilder()
-          .setCustomId(`chest:open:${c.id}:${ownerId}`)
-          .setLabel(`Mở ${c.name} (${counts[c.id] || 0})`)
-          .setEmoji(c.emoji)
-          .setStyle(ButtonStyle.Primary)
-          .setDisabled((counts[c.id] || 0) <= 0)
-      )
-    ),
-    ...buildChestNavComponents(ownerId)
-  ];
-}
-
 export function buildCraftComponents(ownerId) {
   return [
     new ActionRowBuilder().addComponents(

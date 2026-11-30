@@ -182,7 +182,7 @@ export function togglePetLock({ db, repo, userId, petId }) {
 }
 
 export function renamePet({ db, repo, userId, petId, nickname }) {
-  const clean = String(nickname || '').trim().slice(0, 24);
+  const clean = String(nickname || '').replace(/[@<>`*_~|\r\n]+/g, '').trim().slice(0, 24);
   if (!clean) return { ok: false, reason: 'empty_name' };
   return runInTransaction(db, () => {
     const pet = repo.getPetById(userId, petId);

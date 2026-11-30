@@ -1,6 +1,7 @@
 import { backupDatabase, pruneOldBackups, pruneOldQuests } from '../db/database.js';
 import { guildStateKey } from '../db/repositories.js';
 import { AFK_MAX_DURATION_MS } from '../game/afk.js';
+import { pruneOldCasinoRounds } from '../game/casino.js';
 import { activateGoldenHour, getVnDateString, getWeatherState, rotateWeatherIfDue } from '../game/weather.js';
 
 const ACTIVITY_WINDOW_MS = 2 * 3600_000;
@@ -121,6 +122,7 @@ export function startSchedulers({
         }
         pruneOldBackups(backupDir, 7, nowDate);
         pruneOldQuests(db, 30, nowDate);
+        pruneOldCasinoRounds(db, 30, nowMs);
         repo.setServerState('last_backup_date', todayVn);
       }
     } finally {

@@ -369,3 +369,109 @@ test('lazy resolveOwners retries empty ownerIds and /admin backup returns valid 
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('/admin handles null interaction.channel, renamePet strips mentions, and boss:attack updates before title eval', async () => {
+  const { renamePet } = await import('../src/game/pet.js');
+  const { handleComponentInteraction } = await import('../src/interactions/router.js');
+  const db = initDatabase(':memory:');
+  const repo = createRepositories(db);
+  const bossMgr = createBossManager({ db, repo });
+
+  // 1. /admin kenh-cau, goi-boss, gio-vang when interaction.channel is null
+  let kenhReply = null;
+  await executeAdmin(
+    { db, repo, bossManager: bossMgr, ownerIds: new Set() },
+    {
+      guildId: 'g_null',
+      channelId: 'ch_null_1',
+      channel: null,
+      client: { channels: { fetch: async () => null } },
+      user: { id: 'mod_1' },
+      member: { permissions: { has: () => true } },
+      options: {
+        getSubcommand: () => 'kenh-cau',
+        getString: () => 'them',
+        getChannel: () => null
+      },
+      reply: async (p) => { kenhReply = p; }
+    }
+  );
+  assert.ok(kenhReply.content.includes('<#ch_null_1>'));
+
+  let bossNullReply = null;
+  await executeAdmin(
+    { db, repo, bossManager: bossMgr, ownerIds: new Set() },
+    {
+      guildId: 'g_null',
+      channelId: 'ch_null_1',
+      channel: null,
+      client: { channels: { fetch: async () => null } },
+      user: { id: 'mod_1' },
+      member: { permissions: { has: () => true } },
+      options: {
+        getSubcommand: () => 'goi-boss',
+        getString: () => null
+      },
+      reply: async (p) => { bossNullReply = p; }
+    }
+  );
+  assert.ok(bossNullReply.content.includes('<#ch_null_1>'));
+  assert.equal(bossMgr.getActiveBoss('g_null'), null);
+
+  let goldenNullReply = null;
+  await executeAdmin(
+    { db, repo, bossManager: bossMgr, ownerIds: new Set() },
+    {
+      guildId: 'g_null',
+      channelId: 'ch_null_1',
+      channel: null,
+      client: { channels: { fetch: async () => null } },
+      user: { id: 'mod_1' },
+      member: { permissions: { has: () => true } },
+      options: {
+        getSubcommand: () => 'gio-vang',
+        getInteger: () => 15
+      },
+      reply: async (p) => { goldenNullReply = p; }
+    }
+  );
+  assert.ok(goldenNullReply.content.includes('15 phút'));
+
+  // 2. renamePet strips @everyone / mention syntax
+  repo.getOrCreateUser('u_pet');
+  const pId = repo.addPet('u_pet', { speciesId: 'pet_crab_ember' });
+  const badRename = renamePet({ db, repo, userId: 'u_pet', petId: pId, nickname: '@<>' });
+  assert.equal(badRename.ok, false);
+  const safeRename = renamePet({ db, repo, userId: 'u_pet', petId: pId, nickname: '@everyone *Cua*' });
+  assert.equal(safeRename.ok, true);
+  assert.equal(safeRename.nickname, 'everyone Cua');
+
+  // 3. boss:attack calls interaction.update BEFORE evaluateAndUnlockTitles queries
+  repo.getOrCreateUser('u_boss');
+  const spawn = bossMgr.spawnBoss({ channelId: 'ch_boss', guildId: 'g_boss' });
+  spawn.bossState.hp = 1;
+  let updateCalledBeforeTitles = false;
+  const origListTitles = repo.listUserTitles;
+  let updated = false;
+  repo.listUserTitles = (...args) => {
+    if (updated) updateCalledBeforeTitles = true;
+    return origListTitles(...args);
+  };
+
+  await handleComponentInteraction(
+    { db, repo, bossManager: bossMgr },
+    {
+      customId: 'boss:attack:global',
+      guildId: 'g_boss',
+      channelId: 'ch_boss',
+      user: { id: 'u_boss', username: 'Hunter' },
+      member: { displayName: 'Hunter' },
+      update: async () => { updated = true; },
+      followUp: async () => {}
+    }
+  );
+  assert.equal(updated, true);
+  assert.equal(updateCalledBeforeTitles, true);
+
+  db.close();
+});
