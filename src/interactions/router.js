@@ -530,10 +530,6 @@ export async function handleComponentInteraction(ctx, interaction) {
   const action = parts[1];
   const guildId = interaction.guildId || '';
 
-  if (ns === 'casino') {
-    return ctx.casinoController?.handleComponentInteraction(interaction);
-  }
-
   if (ns !== 'boss' && !isChannelAllowed(ctx.repo, interaction.channelId, guildId)) {
     return interaction.reply({
       content: '🚫 Kênh này không được phép dùng thao tác câu cá.',
